@@ -12,7 +12,6 @@ pub(super) enum Scope {
     ListItem,
     Button,
     Table,
-    Select,
 }
 
 /// The HTML spec's "special" category.
@@ -117,7 +116,6 @@ fn is_scope_boundary(scope: Scope, node: Open) -> bool {
     let html = node.namespace == Namespace::Html;
     match scope {
         Scope::Table => html && matches!(node.name, known::HTML | known::TABLE | known::TEMPLATE),
-        Scope::Select => !(html && matches!(node.name, known::OPTGROUP | known::OPTION)),
         Scope::Default | Scope::ListItem | Scope::Button => {
             let default = match node.namespace {
                 Namespace::Html => matches!(

@@ -192,7 +192,31 @@ fn select_collects_its_options() {
         body("<select><option>a<option>b<optgroup><option>c</select>d"),
         "select{option{\"a\"} option{\"b\"} optgroup{option{\"c\"}}} \"d\""
     );
-    assert_eq!(body("<select><div>x</select>"), "select{\"x\"}");
+}
+
+#[test]
+fn other_content_stays_inside_a_select_as_in_chrome() {
+    assert_eq!(
+        body("<select><div>x</div><b>y</select>z"),
+        "select{div{\"x\"} b{\"y\"}} b{\"z\"}"
+    );
+    assert_eq!(
+        body("<select><p>x<p>y</select>"),
+        "select{p{\"x\"} p{\"y\"}}"
+    );
+    assert_eq!(
+        body("<select><textarea>t</textarea></select>"),
+        "select{textarea{\"t\"}}"
+    );
+}
+
+#[test]
+fn input_and_a_second_select_close_the_select() {
+    assert_eq!(
+        body("<select><input><option>a</select>"),
+        "select{} input{} option{\"a\"}"
+    );
+    assert_eq!(body("<select><select>x</select>"), "select{} \"x\"");
 }
 
 #[test]

@@ -1,4 +1,8 @@
 //! The "in select" and "in select in table" insertion modes.
+//!
+//! Unlike the old spec, which drops every tag but `<option>` and friends,
+//! other content stays inside the select, as in Chrome's customizable select:
+//! it is handled by the "in body" rules.
 
 use super::stack::Scope;
 use super::{Builder, Tok};
@@ -22,10 +26,7 @@ fn is_table_part(name: LocalName) -> bool {
 impl Builder<'_> {
     pub(super) fn in_select(&mut self, token: Tok) {
         match token {
-            Tok::Space(text) | Tok::Text(text) => self.insert_text(text),
-            Tok::Comment => self.insert_comment(),
             Tok::Start(start) => match start.name {
-                known::HTML => self.in_body(Tok::Start(start)),
                 known::OPTION => {
                     if self.current_is(known::OPTION) {
                         self.pop();
@@ -53,13 +54,12 @@ impl Builder<'_> {
                 known::SELECT => {
                     self.close_select();
                 }
-                known::INPUT | known::KEYGEN | known::TEXTAREA => {
+                known::INPUT | known::KEYGEN => {
                     if self.close_select() {
                         self.process(self.mode, Tok::Start(start));
                     }
                 }
-                known::SCRIPT | known::TEMPLATE => self.in_head(Tok::Start(start)),
-                _ => {}
+                _ => self.in_body(Tok::Start(start)),
             },
             Tok::End(name) => match name {
                 known::OPTGROUP => {
@@ -84,18 +84,18 @@ impl Builder<'_> {
                 known::SELECT => {
                     self.close_select();
                 }
-                known::TEMPLATE => self.template_end(),
-                _ => {}
+                _ => self.in_body_end(name),
             },
-            Tok::Eof => self.in_body(Tok::Eof),
             Tok::Doctype(_) => {}
+            token => self.in_body(token),
         }
     }
 
     /// Pops through the select and resets the mode; `false` when no select
-    /// is in select scope.
+    /// is open. Content inside a select no longer shields it, as it did
+    /// when only options could be there.
     fn close_select(&mut self) -> bool {
-        if !self.has_in_scope(Scope::Select, known::SELECT) {
+        if !self.stack.iter().any(|node| node.is(known::SELECT)) {
             return false;
         }
         self.pop_until(known::SELECT);

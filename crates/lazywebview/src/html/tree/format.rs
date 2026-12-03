@@ -27,6 +27,8 @@ pub(super) const MAX_CLONED_ATTRIBUTE_BYTES: usize = 4 * 1024 * 1024;
 /// Equal elements ("Noah's Ark"): same name, namespace and attributes.
 const EQUAL_ELEMENTS_KEPT: usize = 3;
 
+const MAX_COMPARED_ATTRIBUTES: usize = 32;
+
 impl Builder<'_> {
     pub(super) fn push_marker(&mut self) {
         self.formatting.push(Entry::Marker);
@@ -67,7 +69,10 @@ impl Builder<'_> {
         let (Some(a), Some(b)) = (self.doc.element(a.id), self.doc.element(b.id)) else {
             return false;
         };
+        // The comparison is quadratic in the attribute count; real formatting
+        // elements have a few attributes, so a bigger one is never "equal".
         a.attributes.len() == b.attributes.len()
+            && a.attributes.len() <= MAX_COMPARED_ATTRIBUTES
             && a.attributes
                 .iter()
                 .all(|attribute| b.attributes.contains(attribute))

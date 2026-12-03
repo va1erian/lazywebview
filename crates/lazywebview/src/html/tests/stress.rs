@@ -228,3 +228,10 @@ fn tables_and_raw_text_at_the_depth_limit_stay_in_place() {
     )));
     assert!(script.contains("script{\"X\"}"), "{script}");
 }
+
+#[test]
+fn formatting_elements_with_huge_attribute_lists_are_not_compared_pairwise() {
+    let attributes: String = (0..1000).map(|index| format!(" a{index}=1")).collect();
+    let html = format!("<p><b{attributes}>x").repeat(3000);
+    assert_well_formed(&parse(&html));
+}
