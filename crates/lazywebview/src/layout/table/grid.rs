@@ -137,8 +137,10 @@ impl Grid {
             if busy.len() < end {
                 busy.resize(end, 0);
             }
-            if let Some(slots) = busy.get_mut(x..end) {
-                slots.fill(r + row_span);
+            // A cell may overlap a longer rowspan from above (the HTML
+            // model allows it); the slots stay busy until both end.
+            for slot in busy.iter_mut().take(end).skip(x) {
+                *slot = (*slot).max(r + row_span);
             }
             self.cells.push(Cell {
                 id: cell,

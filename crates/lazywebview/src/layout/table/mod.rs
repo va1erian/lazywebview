@@ -48,8 +48,8 @@ use self::grid::Grid;
 use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::tree::{BoxId, BoxKind};
 use crate::geom::Edges;
-use crate::style::computed::{LengthAuto, MaxSize};
-use crate::style::{BorderCollapse, ComputedStyle, TableLayout};
+use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
+use crate::style::{BorderCollapse, BoxSizing, ComputedStyle, TableLayout};
 
 /// C3's per-render memo: what each table computed before its width was
 /// known.
@@ -82,8 +82,8 @@ struct Prepared {
     columns: Columns,
     /// The grid's min- and max-content widths, spacing included.
     grid_widths: IntrinsicWidths,
-    /// The widest caption's min-content width: a table is never narrower
-    /// (probed: a caption's long word widens the grid).
+    /// The widest caption's min-content contribution: a table is never
+    /// narrower (probed: a caption's long word widens the grid).
     caption_min: f32,
     /// The cells whose content has a percentage height, which get the
     /// sanctioned second layout once their rows are sized.
@@ -205,7 +205,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
     let caption_min = grid
         .captions
         .iter()
-        .map(|&caption| cell::intrinsic_widths(cx, caption).min)
+        .map(|&caption| caption_contribution(cx, caption))
         .fold(0.0, f32::max);
     let percent_content = grid
         .cells
@@ -231,6 +231,33 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         fixed_cells,
         rows,
     }
+}
+
+/// The least width a caption needs of its table (probed: its absolute
+/// margins count, and its `width` widens the table): its border-box
+/// `width`, or its min-content, at least its `min-width`, plus margins.
+fn caption_contribution(cx: &mut LayoutContext<'_>, caption: BoxId) -> f32 {
+    let min_content = cell::intrinsic_widths(cx, caption).min;
+    let style = table_style(cx, caption);
+    let padding = |l: LengthPercentage| l.resolve(0.0).max(0.0);
+    let extras = style.border_width.left
+        + style.border_width.right
+        + padding(style.padding.left)
+        + padding(style.padding.right);
+    let absolute = |length: LengthAuto| match length {
+        LengthAuto::Length(l) if l.is_absolute() => Some(match style.box_sizing {
+            BoxSizing::BorderBox => l.px.max(extras),
+            BoxSizing::ContentBox => l.px.max(0.0) + extras,
+        }),
+        _ => None,
+    };
+    let margin = |length: LengthAuto| match length {
+        LengthAuto::Length(l) if l.is_absolute() => l.px,
+        _ => 0.0,
+    };
+    let width = absolute(style.width).unwrap_or(min_content);
+    let width = width.max(absolute(style.min_width).unwrap_or(0.0));
+    (width + margin(style.margin.left) + margin(style.margin.right)).max(0.0)
 }
 
 /// The `width` each `<col>` or `<colgroup>` gives its columns; a `<col>`'s

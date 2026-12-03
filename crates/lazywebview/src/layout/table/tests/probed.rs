@@ -214,3 +214,64 @@ fn max_width_leaves_a_column_auto() {
     assert_box(&r, tables[1].1, [11.0, 37.0, 357.0, 20.0]);
     assert_box(&r, tables[1].2, [370.0, 37.0, 35.0, 20.0]);
 }
+
+/// Probed: a table's height leaves its captions out; a caption's margins
+/// and `width` widen the table.
+#[test]
+fn captions_with_heights_margins_and_widths() {
+    let mut page = Page::new();
+    let caption_style = display(Display::TableCaption);
+    let mut tables = Vec::new();
+    let styles = [
+        (bordered().height(200.0), caption_style, "cap"),
+        (
+            bordered(),
+            caption_style.with(|s| {
+                s.margin.left = LengthAuto::Length(LengthPercentage::px(30.0));
+                s.margin.right = LengthAuto::Length(LengthPercentage::px(30.0));
+            }),
+            "supercal",
+        ),
+        (bordered(), caption_style.width(400.0), "c"),
+    ];
+    for (table_style, caption_style, text) in styles {
+        let t = page.element(page.body, known::TABLE, &[], table_style);
+        let caption = page.element(t, known::CAPTION, &[], caption_style);
+        page.content(Target::Node(caption), words(text));
+        let (tbody, tr) = page.group_and_row(t);
+        td(&mut page, tr, &[], "a");
+        tables.push((t, tbody));
+    }
+    let r = page.render(&[
+        (tables[0].0, 8.0),
+        (tables[1].0, 224.0),
+        (tables[2].0, 266.0),
+    ]);
+    assert_box(&r, tables[0].0, [8.0, 8.0, 48.0, 216.0]);
+    assert_box(&r, tables[0].1, [11.0, 27.0, 42.0, 194.0]);
+    assert_box(&r, tables[1].0, [8.0, 224.0, 188.0, 42.0]);
+    assert_box(&r, tables[1].1, [11.0, 243.0, 182.0, 20.0]);
+    assert_box(&r, tables[2].0, [8.0, 266.0, 400.0, 42.0]);
+    assert_box(&r, tables[2].1, [11.0, 285.0, 394.0, 20.0]);
+}
+
+/// Probed: a colspan overlapping a longer rowspan from above leaves the
+/// rowspan's slots busy.
+#[test]
+fn an_overlapping_colspan_keeps_the_rowspan_slots() {
+    let mut page = Page::new();
+    let t = page.element(page.body, known::TABLE, &[], bordered());
+    let (tbody, tr) = page.group_and_row(t);
+    td(&mut page, tr, &[], "a");
+    let tall = td(&mut page, tr, &[(known::ROWSPAN, "3")], "B");
+    let tr = page.element(tbody, known::TR, &[], row());
+    let wide = td(&mut page, tr, &[(known::COLSPAN, "2")], "c");
+    let tr = page.element(tbody, known::TR, &[], row());
+    td(&mut page, tr, &[], "d");
+    let e = td(&mut page, tr, &[], "e");
+    let r = page.render(&[(t, 308.0)]);
+    assert_box(&r, t, [8.0, 308.0, 70.0, 70.0]);
+    assert_box(&r, tall, [33.0, 311.0, 20.0, 64.0]);
+    assert_box(&r, wide, [11.0, 333.0, 42.0, 20.0]);
+    assert_box(&r, e, [55.0, 355.0, 20.0, 20.0]);
+}
