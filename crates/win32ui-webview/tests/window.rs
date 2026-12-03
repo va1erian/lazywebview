@@ -1,7 +1,7 @@
 //! The view in a real window, driven by posted mouse and keyboard messages.
 //!
-//! Everything runs in one test: win32ui's message loop and window classes
-//! are per thread, and a machine without a desktop (some CI sessions) must
+//! The window test is one sequential function: win32ui's message loop and
+//! window classes are per thread, and a machine without a desktop (some CI sessions) must
 //! skip rather than fail, so every step that needs a window is conditional
 //! on the window having been created.
 #![cfg(windows)]

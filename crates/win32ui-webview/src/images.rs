@@ -364,6 +364,22 @@ mod tests {
         assert_eq!((size.width, size.height), (1.0, 1.0));
         assert!(store.get(PIXEL).is_some());
         assert_eq!(store.size(PIXEL).map(|s| s.width), Some(1.0));
+        assert_eq!(store.arrivals(), 0, "sized during layout, not an arrival");
+    }
+
+    #[test]
+    fn a_panicking_fetcher_fails_its_image_instead_of_hanging_it() {
+        let store = Arc::new(ImageStore::new());
+        store.set_fetcher(Some(Arc::new(|_: &str| panic!("fetcher bug"))));
+        store.request("https://example.com/a.gif");
+        let started = Instant::now();
+        while store.is_pending("https://example.com/a.gif")
+            && started.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!store.is_pending("https://example.com/a.gif"));
+        assert!(store.get("https://example.com/a.gif").is_none());
     }
 
     #[test]
