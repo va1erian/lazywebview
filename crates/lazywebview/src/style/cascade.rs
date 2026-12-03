@@ -171,8 +171,7 @@ impl<'a> Resolver<'a> {
             parse_declarations_in(inline, self.mode, &mut buffers.inline);
         }
         let mut winners = Winners::new();
-        let rules = &mut Winners::rules;
-        rules(&mut winners, &buffers.ua, false);
+        winners.rules(&buffers.ua, false);
         for hint in &buffers.hints {
             winners.set(
                 hint.declaration.property,
@@ -180,11 +179,11 @@ impl<'a> Resolver<'a> {
                 hint.source,
             );
         }
-        rules(&mut winners, &buffers.author, false);
+        winners.rules(&buffers.author, false);
         winners.declarations(&buffers.inline, inline, false);
-        rules(&mut winners, &buffers.author, true);
+        winners.rules(&buffers.author, true);
         winners.declarations(&buffers.inline, inline, true);
-        rules(&mut winners, &buffers.ua, true);
+        winners.rules(&buffers.ua, true);
         compute(&winners, context, tables)
     }
 
@@ -210,25 +209,22 @@ impl<'a> Resolver<'a> {
 
 /// The page's text and link colours before `<body>` sets its own: Chrome's
 /// defaults, or their dark forms when `<meta name=color-scheme>` makes the
-/// page dark.
+/// page dark. `<body link>` overrides the link colour in either scheme.
 fn document_colors(document: &Document, media: &MediaEnvironment) -> DocumentColors {
     let opaque = |r, g, b| Color { r, g, b, a: 255 };
-    if dark(document, media) {
-        DocumentColors {
-            text: opaque(255, 255, 255),
-            link: opaque(0x9e, 0x9e, 0xff),
-        }
+    let (text, link) = if dark(document, media) {
+        (opaque(255, 255, 255), opaque(0x9e, 0x9e, 0xff))
     } else {
-        let body = document
-            .html_child(known::BODY)
-            .and_then(|body| document.element(body));
-        let link = body
-            .and_then(|b| b.attribute(known::LINK))
-            .and_then(legacy::color);
-        DocumentColors {
-            text: opaque(0, 0, 0),
-            link: link.unwrap_or(opaque(0, 0, 238)),
-        }
+        (opaque(0, 0, 0), opaque(0, 0, 238))
+    };
+    let custom = document
+        .html_child(known::BODY)
+        .and_then(|body| document.element(body))
+        .and_then(|body| body.attribute(known::LINK))
+        .and_then(legacy::color);
+    DocumentColors {
+        text,
+        link: custom.unwrap_or(link),
     }
 }
 

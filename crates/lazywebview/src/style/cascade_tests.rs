@@ -206,8 +206,16 @@ fn a_dark_color_scheme_meta_makes_text_white() {
         &[("name", "color-scheme"), ("content", "dark")],
     );
     let p = dom.add(dom.body, "p", &[("contenteditable", "")]);
+    let link = dom.add(p, "a", &[("href", "#")]);
     let styles = dom.cascade(800.0);
     assert_eq!(style_of(&styles, p).inherited.color, rgb(255, 255, 255));
+    assert_eq!(
+        style_of(&styles, link).inherited.color,
+        rgb(0x9e, 0x9e, 0xff)
+    );
+    dom.body_attribute("link", "#00ff00");
+    let link = style_of(&dom.cascade(800.0), link);
+    assert_eq!(link.inherited.color, rgb(0, 255, 0), "<body link> wins");
     assert_eq!(
         style_of(&styles, p).inherited.white_space,
         WhiteSpace::PreWrap
