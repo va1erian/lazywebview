@@ -14,7 +14,7 @@ use super::image::{PositionItem, parse_image, position_item, resolve_position};
 use super::length::{LengthRules, parse_length};
 use super::longhand::{LINE_STYLES, line_width, list_style_type};
 use super::property::PropertyId;
-use super::tokens::{Context, PResult, expect_keyword, invalid, try_keyword};
+use super::tokens::{Context, PResult, expect_keyword, invalid, lower, try_keyword};
 use super::value::{Keyword, LengthOrAuto, SpecifiedLength, Value};
 
 use Keyword as K;
@@ -44,6 +44,9 @@ pub enum Shorthand {
     ListStyle,
     TextDecoration,
     Overflow,
+    /// `white-space-collapse`, folded into `white-space` on the assumption
+    /// that `text-wrap-mode` keeps its initial `wrap`.
+    WhiteSpaceCollapse,
 }
 
 const MARGINS: [PropertyId; 4] = [P::MarginTop, P::MarginRight, P::MarginBottom, P::MarginLeft];
@@ -133,6 +136,7 @@ impl Shorthand {
             "list-style" => S::ListStyle,
             "text-decoration" | "-webkit-text-decoration" => S::TextDecoration,
             "overflow" => S::Overflow,
+            "white-space-collapse" => S::WhiteSpaceCollapse,
             _ => return None,
         })
     }
@@ -170,6 +174,7 @@ impl Shorthand {
             S::ListStyle => &[P::ListStyleType, P::ListStylePosition],
             S::TextDecoration => &[P::TextDecorationLine],
             S::Overflow => &[P::OverflowX, P::OverflowY],
+            S::WhiteSpaceCollapse => &[P::WhiteSpace],
         }
     }
 
@@ -230,6 +235,19 @@ impl Shorthand {
                 };
                 emit(P::OverflowX, x);
                 emit(P::OverflowY, y);
+                Ok(())
+            }
+            S::WhiteSpaceCollapse => {
+                let ident = input.expect_ident_cloned()?;
+                let mut buffer = [0; 40];
+                let white_space = match lower(&ident, &mut buffer).unwrap_or("") {
+                    "collapse" => K::Normal,
+                    "preserve" | "preserve-spaces" => K::PreWrap,
+                    "preserve-breaks" => K::PreLine,
+                    "break-spaces" => K::BreakSpaces,
+                    _ => return invalid(),
+                };
+                emit(P::WhiteSpace, Value::Keyword(white_space));
                 Ok(())
             }
         }

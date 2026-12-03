@@ -269,6 +269,10 @@ fn list_style_and_text_decoration() {
         Some(Value::Decoration(DecorationLines::default()))
     );
     assert!(parse("text-decoration: underline underline").is_empty());
+    assert_eq!(
+        value_of("white-space-collapse: preserve", P::WhiteSpace),
+        Some(keyword(K::PreWrap))
+    );
 }
 
 #[test]
