@@ -39,14 +39,22 @@ MODES = ("fixed", "real")
 
 
 def fixtures(names=()):
-    """`(name, html path, reference dir)` for the named fixtures, or all."""
+    """`(name, html path, reference dir)` for the named fixtures, or all. A
+    name is a fixture's exact name, or else a prefix of several (`table-`);
+    an exact name never also matches the longer names it begins
+    (`inline-block` is not `inline-block-baseline`)."""
     found = [(p.stem, p, MICRO_REF) for p in sorted(MICRO.glob("*.html"))]
     found += [(p.stem, p, MAIL_REF) for p in sorted(MAIL.glob("*.html"))]
     if not names:
         return found
-    chosen = [f for f in found if any(f[0] == n or f[0].startswith(n) for n in names)]
-    if not chosen:
-        raise SystemExit(f"no fixture matches {', '.join(names)}")
+    chosen, unmatched = [], []
+    for name in names:
+        matches = [f for f in found if f[0] == name] or [f for f in found if f[0].startswith(name)]
+        if not matches:
+            unmatched.append(name)
+        chosen += [m for m in matches if m not in chosen]
+    if unmatched:
+        raise SystemExit(f"no fixture matches {', '.join(unmatched)}")
     return chosen
 
 

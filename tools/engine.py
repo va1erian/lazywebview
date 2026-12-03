@@ -72,19 +72,32 @@ def size():
 
 
 def bench(fixtures):
-    """Times `render` per fixture at opt-level 3 and gates it."""
+    """Times `render` per fixture at opt-level 3 and gates the best of its
+    runs. Prints the best and the median of each, then the slowest five, and
+    writes every row to target/lw-out/bench.json to compare runs."""
     cargo("build", "-q", "--profile", "bench-speed", "-p", "lwv")
     lwv = target_dir() / "bench-speed" / f"lwv{EXE}"
+    rows = []
     slow = 0
     for name, path, _ in fixtures:
         try:
             done = subprocess.run([lwv, "bench", path], capture_output=True, text=True, timeout=RENDER_TIMEOUT_S * 5)
             row = json.loads(done.stdout.strip().splitlines()[-1])
+            row["name"] = name
             over = row["render_ms"] > RENDER_BUDGET_MS
-            print(f"{name:24} {row['render_ms']:9.2f} ms  {row['items']:6} items{'  OVER BUDGET' if over else ''}")
-        except (subprocess.TimeoutExpired, IndexError, json.JSONDecodeError):
+            rows.append(row)
+            print(f"{name:24} best {row['render_ms']:8.2f} ms  median {row['median_ms']:8.2f} ms  "
+                  f"{row['items']:6} items{'  OVER BUDGET' if over else ''}")
+        except (subprocess.TimeoutExpired, IndexError, KeyError, json.JSONDecodeError):
             over = True
+            rows.append({"name": name, "failed": True})
             print(f"{name:24} FAILED or timed out", file=sys.stderr)
         slow += over
+    timed = sorted((r for r in rows if "render_ms" in r), key=lambda r: -r["render_ms"])
+    if timed:
+        print("slowest: " + ", ".join(f"{r['name']} {r['render_ms']:.2f} ms" for r in timed[:5]))
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "bench.json").write_text(
+        json.dumps({"budget_ms": RENDER_BUDGET_MS, "rows": rows}, indent=1), encoding="utf-8")
     print(f"budget: {RENDER_BUDGET_MS:.0f} ms per page; {slow} over")
     return 1 if slow else 0

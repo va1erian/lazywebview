@@ -11,6 +11,15 @@ publish.workspace = true
 # The DOM / style / geometry dump the test harness compares with Chrome's
 # (docs/DUMP.md). Off by default so a shipping binary does not carry it.
 dump = []
+# Seeded mutation tests (tests/fuzz) and the cargo-fuzz targets (fuzz/): the
+# `fuzz` module reaches the parsers, limits and list invariants. Compiled out
+# of every normal build.
+fuzz = []
+
+[[test]]
+name = "fuzz"
+path = "tests/fuzz/main.rs"
+required-features = ["fuzz"]
 
 [dependencies]
 

@@ -65,6 +65,9 @@ fn zero_width(c: char) -> bool {
         | 0x202A..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF)
 }
 
+/// Renders per page in `bench`; its best is the gated figure.
+const BENCH_RUNS: usize = 5;
+
 struct Args {
     pages: Vec<PathBuf>,
     width: f32,
@@ -140,20 +143,25 @@ fn render(html: String, args: &Args) -> Result<Page, String> {
         .map_err(|_| "the render thread panicked".to_owned())
 }
 
-/// One JSON line per page: the best of a few runs, in milliseconds.
+/// One JSON line per page: the best and the median of a few runs, in
+/// milliseconds.
 fn bench(args: &Args) -> Result<(), String> {
     for path in &args.pages {
         let html = read(path)? + FIXED_FONT_STYLE;
-        let mut best = f64::MAX;
+        let mut times = Vec::with_capacity(BENCH_RUNS);
         let mut items = 0;
-        for _ in 0..5 {
+        for _ in 0..BENCH_RUNS {
             let start = Instant::now();
             let page = render(html.clone(), args)?;
-            best = best.min(start.elapsed().as_secs_f64() * 1000.0);
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
             items = page.list.items().len();
         }
+        times.sort_by(f64::total_cmp);
+        let (best, median) = (times[0], times[times.len() / 2]);
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
-        println!("{{\"name\":\"{name}\",\"render_ms\":{best:.3},\"items\":{items}}}");
+        println!(
+            "{{\"name\":\"{name}\",\"render_ms\":{best:.3},\"median_ms\":{median:.3},\"items\":{items}}}"
+        );
     }
     Ok(())
 }

@@ -20,6 +20,8 @@ mod display_list;
 mod dom;
 #[cfg(feature = "dump")]
 pub mod dump;
+#[cfg(feature = "fuzz")]
+pub mod fuzz;
 mod geom;
 mod host;
 mod html;

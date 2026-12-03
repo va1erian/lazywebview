@@ -54,6 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features fuzz -- -D warnings
 
   test:
     name: Tests (${{ matrix.os }})
@@ -66,6 +67,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
       - run: cargo test --workspace
+      # The seeded mutation tests (crates/lazywebview/tests/fuzz): every change
+      # to the engine is fuzzed here. LW_FUZZ_ITERS=N makes a longer run.
+      - name: Seeded fuzz tests
+        run: cargo test --workspace --features fuzz
 
   # Scores only the committed micro-fixtures; the private mail corpus is
   # skipped automatically. The scoring path imports Pillow and numpy only when
