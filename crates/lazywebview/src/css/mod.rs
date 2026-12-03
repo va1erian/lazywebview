@@ -35,6 +35,7 @@ mod supports;
 mod tokens;
 pub mod value;
 
+pub use font_family::normalize as normalize_font_family;
 pub use media::{MediaEnvironment, MediaQueryList};
 pub use property::PropertyId;
 pub use selector::Selector;
@@ -145,6 +146,25 @@ pub fn parse_declarations_in(css: &str, mode: ParseMode, out: &mut Vec<Declarati
     let mut input = cssparser::Parser::new(css);
     input.set_nested_block_limit(u8::try_from(crate::limits::MAX_CSS_NESTING).unwrap_or(u8::MAX));
     declaration::parse_block(&mut input, tokens::Context { mode, source: css }, out);
+}
+
+/// Parses `css` as the value of `property` (a longhand or shorthand name),
+/// appending what it sets to `out`: how presentational attributes that
+/// take CSS (`<font face>`, `valign`) become declarations. Returns whether
+/// the value was valid.
+pub fn parse_value(property: &str, css: &str, mode: ParseMode, out: &mut Vec<Declaration>) -> bool {
+    let mut input = cssparser::Parser::new(css);
+    input.set_nested_block_limit(u8::try_from(crate::limits::MAX_CSS_NESTING).unwrap_or(u8::MAX));
+    let context = tokens::Context { mode, source: css };
+    declaration::parse_property(property, &mut input, context, out).is_ok()
+}
+
+/// The colour a CSS colour name names, given lower-cased.
+pub fn named_color(name: &str) -> Option<crate::geom::Color> {
+    named_colors::named_color(name).map(|packed| {
+        let [_, r, g, b] = packed.to_be_bytes();
+        crate::geom::Color { r, g, b, a: 255 }
+    })
 }
 
 #[cfg(test)]

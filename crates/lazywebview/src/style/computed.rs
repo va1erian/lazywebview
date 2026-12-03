@@ -102,6 +102,22 @@ pub struct FontFamilyId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BackgroundId(pub u32);
 
+/// How the font size was arrived at, which decides how a descendant's
+/// size reacts to a change of font family (Blink's `FontDescription::Size`
+/// and generic-family check).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontSizeOrigin {
+    /// 1 (`xx-small`) to 8 (`xxx-large`) when it comes from a keyword, else 0.
+    pub keyword: u8,
+    /// Not relative to the user's default size: set in px somewhere.
+    pub absolute: bool,
+    /// The size before the minimum font size applies; `em` resolves
+    /// against it.
+    pub specified: f32,
+    /// The family is exactly `monospace`, which has its own default size.
+    pub monospace: bool,
+}
+
 /// The inherited properties, copied from the parent as one block.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Inherited {
@@ -109,6 +125,7 @@ pub struct Inherited {
     pub font_family: FontFamilyId,
     /// px, at most [`MAX_FONT_SIZE`](crate::limits::MAX_FONT_SIZE).
     pub font_size: f32,
+    pub font_size_origin: FontSizeOrigin,
     /// 1 to 1000.
     pub font_weight: u16,
     pub font_style: FontStyle,
@@ -190,6 +207,12 @@ impl Inherited {
         color: BLACK,
         font_family: FontFamilyId(0),
         font_size: 16.0,
+        font_size_origin: FontSizeOrigin {
+            keyword: 4,
+            absolute: false,
+            specified: 16.0,
+            monospace: false,
+        },
         font_weight: 400,
         font_style: FontStyle::Normal,
         line_height: LineHeight::Normal,
