@@ -144,3 +144,46 @@ fn column_spans_and_group_widths() {
         assert_box(&r, cell, [x, 75.0, width, 20.0]);
     }
 }
+
+/// Probed: a border-box percentage already holds the padding and border,
+/// and a spanning width loses the spacing inside the span.
+#[test]
+fn border_box_percentages_and_spans_with_spacing() {
+    let mut page = Page::new();
+    let t = page.element(
+        page.body,
+        known::TABLE,
+        &[],
+        fixed_table(400.0).spacing(0.0),
+    );
+    let (_, tr) = page.group_and_row(t);
+    let border_box = cell()
+        .border(1.0)
+        .padding(10.0)
+        .width_percent(20.0)
+        .with(|s| s.box_sizing = BoxSizing::BorderBox);
+    let a = page.cell(tr, &[], border_box, words("a"));
+    let b = page.cell(tr, &[], cell().border(1.0), words("b"));
+    let spaced = page.element(page.body, known::TABLE, &[], fixed_table(400.0));
+    let (tbody, tr) = page.group_and_row(spaced);
+    let span = [(known::COLSPAN, "2")];
+    let wide = page.cell(tr, &span, cell().border(1.0).width(200.0), words("a"));
+    let c = page.cell(tr, &[], cell().border(1.0), words("c"));
+    let tr = page.element(tbody, known::TR, &[], row());
+    let below =
+        [("d", 11.0, 101.0), ("e", 114.0, 101.0), ("f", 217.0, 188.0)].map(|(text, x, width)| {
+            (
+                page.cell(tr, &[], cell().border(1.0), words(text)),
+                x,
+                width,
+            )
+        });
+    let r = page.render(&[(t, 60.0), (spaced, 100.0)]);
+    assert_box(&r, a, [9.0, 61.0, 79.59, 38.0]);
+    assert_box(&r, b, [88.59, 61.0, 318.41, 38.0]);
+    assert_box(&r, wide, [11.0, 103.0, 204.0, 20.0]);
+    assert_box(&r, c, [217.0, 103.0, 188.0, 20.0]);
+    for (cell, x, width) in below {
+        assert_box(&r, cell, [x, 125.0, width, 20.0]);
+    }
+}

@@ -48,7 +48,7 @@ use self::grid::Grid;
 use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::tree::{BoxId, BoxKind};
 use crate::geom::Edges;
-use crate::style::computed::LengthAuto;
+use crate::style::computed::{LengthAuto, MaxSize};
 use crate::style::{BorderCollapse, ComputedStyle, TableLayout};
 
 /// C3's per-render memo: what each table computed before its width was
@@ -188,7 +188,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
                 cell::fixed_width(cx, cell.id, used).map(|w| (cell.column, cell.column_span, w))
             })
             .collect();
-        let columns = columns::fixed(&grid, &defined, &first_row);
+        let columns = columns::fixed(&grid, &defined, &first_row, spacing[0]);
         let widths = columns::fixed_widths(&columns, spacing[0]);
         (Columns::Fixed(columns), widths)
     } else {
@@ -250,14 +250,19 @@ fn defined_widths(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<LengthAuto> {
 }
 
 /// Whether anything in `cell`'s formatting context has a percentage
-/// `height`. Nested tables are checked but not entered (their cells answer
-/// for themselves), so every box is visited by one cell only.
+/// `height`, `min-height` or `max-height`. Nested tables are checked but
+/// not entered (their cells answer for themselves), so every box is visited
+/// by one cell only.
 fn has_percentage_heights(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
     let (styles, boxes) = (cx.styles, cx.boxes);
+    let relative = |length: LengthAuto| matches!(length, LengthAuto::Length(l) if !l.is_absolute());
     let percent = |id: BoxId| {
-        boxes.get(id).is_some_and(
-            |b| matches!(styles.get(b.style).height, LengthAuto::Length(l) if !l.is_absolute()),
-        )
+        boxes.get(id).is_some_and(|b| {
+            let style = styles.get(b.style);
+            relative(style.height)
+                || relative(style.min_height)
+                || matches!(style.max_height, MaxSize::Length(l) if !l.is_absolute())
+        })
     };
     let mut pending: Vec<BoxId> = boxes.children(cell).collect();
     while let Some(id) = pending.pop() {

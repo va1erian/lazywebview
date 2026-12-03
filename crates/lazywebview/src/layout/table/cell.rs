@@ -104,7 +104,9 @@ pub fn constraint(cx: &mut LayoutContext<'_>, cell: BoxId, used: Edges<f32>) -> 
         min,
         max,
         percent,
-        constrained: width.is_some() || max_width.is_some(),
+        // Probed: `max-width` alone caps the max-content but leaves the
+        // column auto.
+        constrained: width.is_some(),
     }
 }
 
@@ -122,9 +124,10 @@ fn nowrap_quirk(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
 }
 
 /// A first-row cell's width in fixed layout, as a border-box length plus a
-/// percentage. A percentage there is of the assignable width with the
-/// padding and border added on top (probed: `width:20%` with 4 px of
-/// padding and border in 398 px is 83.6 px).
+/// percentage. A content-box percentage there is of the assignable width
+/// with the padding and border added on top (probed: `width:20%` with 4 px
+/// of padding and border in 398 px is 83.6 px); a border-box one already
+/// holds them (probed: 79.6 px with 22 px of padding and border).
 pub fn fixed_width(
     cx: &LayoutContext<'_>,
     cell: BoxId,
@@ -135,8 +138,12 @@ pub fn fixed_width(
         return None;
     };
     let extras = horizontal_extras(style, used);
+    let px = match style.box_sizing {
+        BoxSizing::BorderBox if width.percent != 0.0 => width.px,
+        _ => border_box(width.px, style, extras),
+    };
     Some(LengthPercentage {
-        px: border_box(width.px, style, extras),
+        px,
         percent: width.percent,
     })
 }

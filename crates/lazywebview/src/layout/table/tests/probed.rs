@@ -191,3 +191,26 @@ fn min_and_max_width_and_overflowing_centred_tables() {
         .map(|e| (e.margin.left, e.margin.right));
     assert_eq!(margin, Some((0.0, 10.0)));
 }
+
+/// Probed: `max-width` alone caps a cell's max-content but leaves its
+/// column auto, sharing the table's extra width.
+#[test]
+fn max_width_leaves_a_column_auto() {
+    let mut page = Page::new();
+    let mut tables = Vec::new();
+    for (max, text) in [(100.0, "aaa bbb"), (200.0, "aaa bbb ccc ddd eee")] {
+        let t = page.element(page.body, known::TABLE, &[], bordered().width(400.0));
+        let (_, tr) = page.group_and_row(t);
+        let capped = cell()
+            .border(1.0)
+            .with(|s| s.max_width = MaxSize::Length(LengthPercentage::px(max)));
+        let first = page.cell(tr, &[], capped, words(text));
+        let second = td(&mut page, tr, &[], "c");
+        tables.push((t, first, second));
+    }
+    let r = page.render(&[(tables[0].0, 8.0), (tables[1].0, 34.0)]);
+    assert_box(&r, tables[0].1, [11.0, 11.0, 328.77, 20.0]);
+    assert_box(&r, tables[0].2, [341.77, 11.0, 63.23, 20.0]);
+    assert_box(&r, tables[1].1, [11.0, 37.0, 357.0, 20.0]);
+    assert_box(&r, tables[1].2, [370.0, 37.0, 35.0, 20.0]);
+}
