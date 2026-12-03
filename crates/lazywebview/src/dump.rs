@@ -1,11 +1,22 @@
 //! The DOM / style / geometry dump the harness compares with Chrome's
 //! (`tools/probe.js` writes the reference in the same shape; docs/DUMP.md).
-//! Whoever builds a [`Dump`] leaves out elements that carry a `data-lw`
-//! attribute: the harness injected them.
+//!
+//! [`render`](crate::render) builds it (`dump/build.rs`) from the DOM, the
+//! computed styles and the fragment tree, so no track touches the dump: an
+//! element is dumped with Chrome's spelling of its style, its box is the
+//! union of its fragments, a text node's lines come from its text
+//! fragments, and elements carrying a `data-lw` attribute (the harness's
+//! own) are left out with their subtree.
+
+mod build;
+mod geometry;
+mod list_text;
+mod style;
 
 use std::fmt::Write;
 
-use crate::display_list::{DisplayList, Item};
+pub(crate) use build::build;
+pub use list_text::display_list_text;
 
 /// One computed style value, as the reference spells it.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,10 +55,13 @@ pub enum Node {
 /// A whole page's dump.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Dump {
-    pub viewport_width: f32,
+    /// The viewport the page was laid out in, `[width, height]`.
+    pub viewport: [f32; 2],
     /// The page's scrollable size.
     pub size: [f32; 2],
     pub quirks: bool,
+    /// The doctype's name, public id and system id, if there is one.
+    pub doctype: Option<[String; 3]>,
     /// The `<html>` element.
     pub root: Option<Node>,
 }
@@ -58,12 +72,27 @@ impl Dump {
         let mut out = String::new();
         let _ = write!(
             out,
-            "{{\"version\":1,\"viewport\":[{},0],\"size\":[{},{}],\"quirks\":{},\"root\":",
-            num(self.viewport_width),
+            "{{\"version\":1,\"viewport\":[{},{}],\"size\":[{},{}],\"quirks\":{},\"doctype\":",
+            num(self.viewport[0]),
+            num(self.viewport[1]),
             num(self.size[0]),
             num(self.size[1]),
             self.quirks
         );
+        match &self.doctype {
+            Some(parts) => {
+                out.push('[');
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    string(&mut out, part);
+                }
+                out.push(']');
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"root\":");
         match &self.root {
             Some(root) => node(&mut out, root),
             None => out.push_str("null"),
@@ -73,6 +102,8 @@ impl Dump {
     }
 }
 
+/// Recursion here is bounded: the builder stops at
+/// [`MAX_DOM_DEPTH`](crate::limits::MAX_DOM_DEPTH).
 fn node(out: &mut String, n: &Node) {
     match n {
         Node::Text { text, lines } => {
@@ -172,71 +203,5 @@ fn string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// The display list as stable text, one item per line: what a paint test
-/// snapshots, and what a person reads when a backend draws the wrong thing.
-pub fn display_list_text(list: &DisplayList) -> String {
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "size {} {}",
-        num(list.size.width),
-        num(list.size.height)
-    );
-    let mut depth = 0usize;
-    for item in &list.items {
-        if matches!(item, Item::PopClip) {
-            depth = depth.saturating_sub(1);
-        }
-        let _ = write!(out, "{:width$}", "", width = depth * 2);
-        match item {
-            Item::Text {
-                origin,
-                width,
-                font,
-                size,
-                color,
-                text,
-            } => {
-                let shown = list
-                    .text
-                    .get(text.start as usize..text.end as usize)
-                    .unwrap_or("?");
-                let _ = writeln!(
-                    out,
-                    "text {} {} w={} font={} size={} #{:02x}{:02x}{:02x}{:02x} {shown:?}",
-                    num(origin.x),
-                    num(origin.y),
-                    num(*width),
-                    font.0,
-                    num(*size),
-                    color.r,
-                    color.g,
-                    color.b,
-                    color.a
-                );
-            }
-            other => {
-                let _ = writeln!(out, "{other:?}");
-            }
-        }
-        if matches!(item, Item::PushClip { .. }) {
-            depth += 1;
-        }
-    }
-    for link in &list.links {
-        let href = list
-            .text
-            .get(link.href.start as usize..link.href.end as usize)
-            .unwrap_or("?");
-        let r = link.rect;
-        let _ = writeln!(
-            out,
-            "link {} {} {} {} {href}",
-            num(r.x),
-            num(r.y),
-            num(r.width),
-            num(r.height)
-        );
-    }
-    out
-}
+#[cfg(test)]
+mod tests;

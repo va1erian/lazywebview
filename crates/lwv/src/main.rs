@@ -1,17 +1,18 @@
 //! `lwv` — what lazywebview made of a fixture, for `tools/lw.py`.
 //!
-//!     lwv dump PAGE.html --width 800 --mode fixed --json OUT.json [--list OUT.txt]
-//!     lwv bench PAGE.html... [--width 800]
+//!     lwv dump PAGE.html --width 800 [--height 800] --mode fixed --json OUT.json [--list OUT.txt]
+//!     lwv bench PAGE.html... [--width 800] [--height 800]
 //!
 //! `--mode fixed` measures text like the LwFixed test font Chrome is given
 //! for the reference: every code point is 1em wide. `--mode real` needs the
-//! DirectWrite host of `win32ui-webview` (PLAN.md, track W).
+//! DirectWrite host of `win32ui-webview` (PLAN.md, track W). The height
+//! defaults to the reference viewport's (`tools/reference.py`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use lazywebview::{FontId, FontMetrics, FontRequest, Host, Size};
+use lazywebview::{FontId, FontMetrics, FontRequest, Host, Page, RenderOptions, Size};
 
 /// The 1x1 placeholder `tools/extract.py` puts in place of remote images.
 /// Any other URL is an image that did not load.
@@ -64,6 +65,7 @@ fn zero_width(c: char) -> bool {
 struct Args {
     pages: Vec<PathBuf>,
     width: f32,
+    height: f32,
     mode: String,
     json: Option<PathBuf>,
     list: Option<PathBuf>,
@@ -73,6 +75,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = Args {
         pages: Vec::new(),
         width: 800.0,
+        height: 800.0,
         mode: "fixed".into(),
         json: None,
         list: None,
@@ -81,6 +84,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         let mut value = || raw.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--width" => args.width = value()?.parse().map_err(|_| "--width takes a number")?,
+            "--height" => args.height = value()?.parse().map_err(|_| "--height takes a number")?,
             "--mode" => args.mode = value()?,
             "--json" => args.json = Some(value()?.into()),
             "--list" => args.list = Some(value()?.into()),
@@ -109,7 +113,7 @@ fn dump(args: &Args) -> Result<(), String> {
         ));
     }
     let html = read(&args.pages[0])? + FIXED_FONT_STYLE;
-    let page = lazywebview::render(&html, &mut FixedHost, args.width);
+    let page = render(html, args)?;
     if let Some(path) = &args.json {
         std::fs::write(path, page.dump.to_json()).map_err(|e| e.to_string())?;
     }
@@ -120,6 +124,18 @@ fn dump(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// Renders on a thread with the stack the engine asks for, as a host does.
+/// The thread is part of what `bench` times; spawning one is microseconds.
+fn render(html: String, args: &Args) -> Result<Page, String> {
+    let options = RenderOptions::new(args.width, args.height);
+    std::thread::Builder::new()
+        .stack_size(lazywebview::RENDER_STACK_BYTES)
+        .spawn(move || lazywebview::render(&html, &mut FixedHost, &options))
+        .map_err(|e| format!("cannot start the render thread: {e}"))?
+        .join()
+        .map_err(|_| "the render thread panicked".to_owned())
+}
+
 /// One JSON line per page: the best of a few runs, in milliseconds.
 fn bench(args: &Args) -> Result<(), String> {
     for path in &args.pages {
@@ -128,9 +144,9 @@ fn bench(args: &Args) -> Result<(), String> {
         let mut items = 0;
         for _ in 0..5 {
             let start = Instant::now();
-            let page = lazywebview::render(&html, &mut FixedHost, args.width);
+            let page = render(html.clone(), args)?;
             best = best.min(start.elapsed().as_secs_f64() * 1000.0);
-            items = page.list.items.len();
+            items = page.list.items().len();
         }
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
         println!("{{\"name\":\"{name}\",\"render_ms\":{best:.3},\"items\":{items}}}");
@@ -143,7 +159,7 @@ fn main() -> ExitCode {
     let result = match raw.next().as_deref() {
         Some("dump") => parse(raw).and_then(|args| dump(&args)),
         Some("bench") => parse(raw).and_then(|args| bench(&args)),
-        _ => Err("usage: lwv dump|bench PAGE.html [--width W] [--mode fixed|real] [--json OUT] [--list OUT]".into()),
+        _ => Err("usage: lwv dump|bench PAGE.html [--width W] [--height H] [--mode fixed|real] [--json OUT] [--list OUT]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

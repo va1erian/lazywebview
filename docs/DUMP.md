@@ -1,8 +1,14 @@
 # The dump
 
-`lwv dump PAGE.html --width W --mode fixed|real --json OUT.json` writes what
-lazywebview made of a page; `tools/probe.js` makes Chrome write the same
-thing. `tools/compare.py` scores one against the other.
+`lwv dump PAGE.html --width W [--height 800] --mode fixed|real --json OUT.json`
+writes what lazywebview made of a page; `tools/probe.js` makes Chrome write the
+same thing. `tools/compare.py` scores one against the other. The height
+defaults to the reference viewport's (800, `tools/reference.py`).
+
+lazywebview builds its dump inside `render` (`crates/lazywebview/src/dump/`)
+from the DOM, the computed styles and the fragment tree, so no engine track
+writes dump code: what a track must produce for the dump to be right is in
+the doc comment of `layout/fragment.rs`.
 
 ```json
 { "version": 1,
@@ -42,6 +48,12 @@ margins, paddings and `line-height` means used pixel values (an `auto` margin
 that centres a box is reported as the pixels it became). `text-align` on a
 `<td align=center>` reads `-webkit-center`, `<center>` likewise: match the
 string.
+
+On lazywebview's side a margin or padding that computes to a length in px is
+reported from the computed style, so the `style` layer does not wait for
+layout; `auto` and percentages are reported as layout used them (the
+element's first box fragment), or, for an element without a box, as Chrome
+serialises the computed value (`auto`, `10%`, `calc(10% + 4px)`).
 
 `quirks` is `document.compatMode === "BackCompat"`; limited-quirks mode reads
 as `false` there, so `doctype` (name, public id, system id, or `null`) is what
