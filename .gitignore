@@ -1,0 +1,6 @@
+/target
+# Personal mail, the fixtures extracted from it and their reference renders.
+/private
+__pycache__/
+# Derived from Ahem by tools/makefont.py; only `lw.py ref` needs it.
+/tools/fonts/

@@ -1,0 +1,18 @@
+[package]
+name = "lazywebview"
+description = "A small, script-less HTML/CSS engine for email: HTML in, display list out. No UI toolkit, no rasteriser, no font or image code of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The DOM / style / geometry dump the test harness compares with Chrome's
+# (docs/DUMP.md). Off by default so a shipping binary does not carry it.
+dump = []
+
+[dependencies]
+
+[lints]
+workspace = true

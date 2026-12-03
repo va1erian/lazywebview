@@ -1,0 +1,17 @@
+[package]
+name = "size-probe"
+description = "The smallest program that renders a page with lazywebview. Built with and without the engine by `tools/lw.py size`; the difference is the engine's cost in a binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+engine = ["dep:lazywebview"]
+
+[dependencies]
+lazywebview = { path = "../lazywebview", optional = true }
+
+[lints]
+workspace = true
