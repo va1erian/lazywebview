@@ -10,5 +10,9 @@ publish.workspace = true
 [dependencies]
 lazywebview = { path = "../lazywebview", features = ["dump"] }
 
+# `--mode real` measures with DirectWrite, which only Windows has.
+[target.'cfg(windows)'.dependencies]
+win32ui-webview = { path = "../win32ui-webview" }
+
 [lints]
 workspace = true
