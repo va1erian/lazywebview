@@ -177,7 +177,8 @@ fn captions(
 ) -> f32 {
     let mut y = 0.0;
     for &caption in &table.grid.captions {
-        let laid = cx.layout(
+        let laid = cell::lay_out(
+            cx,
             caption,
             Space {
                 containing_width: width,

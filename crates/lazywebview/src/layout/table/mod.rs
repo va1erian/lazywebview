@@ -201,7 +201,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
     let caption_min = grid
         .captions
         .iter()
-        .map(|&caption| cx.intrinsic_widths(caption).min)
+        .map(|&caption| cell::intrinsic_widths(cx, caption).min)
         .fold(0.0, f32::max);
     let percent_content = grid
         .cells

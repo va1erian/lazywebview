@@ -2,8 +2,8 @@
 //! it out once at its final width.
 //!
 //! The two hooks [`intrinsic_widths`] and [`lay_out`] are the only places
-//! the table reaches a cell's content, through the layout context as the
-//! contract demands. Under `cfg(test)` they first consult the stand-in
+//! the table reaches the content of its cells and captions, through the
+//! layout context as the contract demands. Under `cfg(test)` they first consult the stand-in
 //! content of `stand_in.rs`, so the table can be tested before block
 //! layout exists.
 //!
@@ -22,7 +22,8 @@ use crate::layout::tree::BoxId;
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize, VerticalAlign};
 use crate::style::{BoxSizing, ComputedStyle};
 
-/// A cell's intrinsic widths: the one place the table asks for them.
+/// A cell's or caption's intrinsic widths: the one place the table asks
+/// for them.
 pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, cell: BoxId) -> IntrinsicWidths {
     #[cfg(test)]
     if let Some(widths) = super::stand_in::intrinsic_widths(cx, cell) {
@@ -31,7 +32,7 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, cell: BoxId) -> IntrinsicWid
     cx.intrinsic_widths(cell)
 }
 
-/// Lays a cell out: the one place the table does.
+/// Lays a cell or caption out: the one place the table does.
 pub fn lay_out(cx: &mut LayoutContext<'_>, cell: BoxId, space: Space) -> Laid {
     #[cfg(test)]
     if let Some(laid) = super::stand_in::layout(cx, cell, space) {
