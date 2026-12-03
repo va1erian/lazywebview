@@ -192,9 +192,11 @@ fn cursor_at(state: &State, x: i32, y: i32, width: i32) -> CursorShape {
 }
 
 fn release(widget: &WebWidget, x: i32, y: i32, cx: &mut WidgetCx<WebViewEvent>) {
+    // Taken before releasing capture: Windows answers that with
+    // `CaptureChanged`, which clears the drag.
+    let drag = widget.state.borrow_mut().drag.take();
     cx.release_capture();
-    let mut state = widget.state.borrow_mut();
-    let drag = state.drag.take();
+    let state = widget.state.borrow();
     cx.invalidate();
     let Some(Drag::Text {
         press,

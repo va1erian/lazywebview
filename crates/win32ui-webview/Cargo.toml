@@ -22,3 +22,7 @@ windows = { version = "0.62", default-features = false, features = [
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+# The window test posts mouse and keyboard messages to the view.
+windows = { version = "0.62", default-features = false, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
