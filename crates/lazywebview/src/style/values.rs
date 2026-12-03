@@ -87,6 +87,8 @@ pub fn computed_value(
         Value::Length(length) => Some(resolve(*length, style, context)),
         _ => None,
     };
+    // Only `calc()` lets a negative value through to these properties.
+    let size = length.map(non_negative);
     let auto = |length: Option<LengthPercentage>| match (keyword, length) {
         (_, Some(length)) => Some(LengthAuto::Length(length)),
         (Some(K::Auto), _) => Some(LengthAuto::Auto),
@@ -105,27 +107,23 @@ pub fn computed_value(
         P::OverflowX => set(&mut style.overflow_x, keyword.and_then(convert::overflow)),
         P::OverflowY => set(&mut style.overflow_y, keyword.and_then(convert::overflow)),
         P::BoxSizing => set(&mut style.box_sizing, keyword.and_then(convert::box_sizing)),
-        P::Width => set(&mut style.width, auto(length)),
-        P::Height => set(&mut style.height, auto(length)),
-        P::MinWidth => set(&mut style.min_width, auto(length)),
-        P::MinHeight => set(&mut style.min_height, auto(length)),
+        P::Width => set(&mut style.width, auto(size)),
+        P::Height => set(&mut style.height, auto(size)),
+        P::MinWidth => set(&mut style.min_width, auto(size)),
+        P::MinHeight => set(&mut style.min_height, auto(size)),
         P::MaxWidth => set(
             &mut style.max_width,
-            length
-                .map(MaxSize::Length)
-                .or(keyword.map(|_| MaxSize::None)),
+            size.map(MaxSize::Length).or(keyword.map(|_| MaxSize::None)),
         ),
         P::MaxHeight => set(
             &mut style.max_height,
-            length
-                .map(MaxSize::Length)
-                .or(keyword.map(|_| MaxSize::None)),
+            size.map(MaxSize::Length).or(keyword.map(|_| MaxSize::None)),
         ),
         P::MarginTop | P::MarginRight | P::MarginBottom | P::MarginLeft => {
             set(side_mut(&mut style.margin, side(property)), auto(length));
         }
         P::PaddingTop | P::PaddingRight | P::PaddingBottom | P::PaddingLeft => {
-            set(side_mut(&mut style.padding, side(property)), length);
+            set(side_mut(&mut style.padding, side(property)), size);
         }
         P::BorderTopStyle | P::BorderRightStyle | P::BorderBottomStyle | P::BorderLeftStyle => {
             set(
@@ -148,7 +146,7 @@ pub fn computed_value(
                 _ => 3,
             };
             if let Value::Pair([LengthOrAuto::Length(h), LengthOrAuto::Length(v)]) = value {
-                let radii = [resolve(*h, style, context), resolve(*v, style, context)];
+                let radii = [h, v].map(|l| non_negative(resolve(*l, style, context)));
                 if let Some(slot) = style.border_radius.get_mut(corner) {
                     *slot = radii;
                 }
@@ -160,11 +158,10 @@ pub fn computed_value(
         ),
         P::BorderSpacing => {
             let spacing = match value {
-                Value::Pair([LengthOrAuto::Length(h), LengthOrAuto::Length(v)]) => Some([
-                    resolve(*h, style, context).px,
-                    resolve(*v, style, context).px,
-                ]),
-                Value::Length(_) => length.map(|l| [l.px, l.px]),
+                Value::Pair([LengthOrAuto::Length(h), LengthOrAuto::Length(v)]) => {
+                    Some([h, v].map(|l| non_negative(resolve(*l, style, context)).px))
+                }
+                Value::Length(_) => size.map(|l| [l.px, l.px]),
                 _ => None,
             };
             set(&mut style.inherited.border_spacing, spacing);
@@ -210,7 +207,9 @@ pub fn computed_value(
                 Value::Pair([width, height]) => {
                     let axis = |part: &LengthOrAuto| match part {
                         LengthOrAuto::Auto => LengthAuto::Auto,
-                        LengthOrAuto::Length(l) => LengthAuto::Length(resolve(*l, style, context)),
+                        LengthOrAuto::Length(l) => {
+                            LengthAuto::Length(non_negative(resolve(*l, style, context)))
+                        }
                     };
                     Some(BackgroundSize::Explicit(axis(width), axis(height)))
                 }
@@ -245,7 +244,7 @@ pub fn computed_value(
             let height = match value {
                 Value::Keyword(K::Normal) => Some(LineHeight::Normal),
                 Value::Number(factor) => Some(LineHeight::Number(clamp_px(*factor))),
-                _ => length.map(|l| {
+                _ => size.map(|l| {
                     LineHeight::Px(clamp_px(l.px + l.percent * inherited.font_size / 100.0))
                 }),
             };
@@ -306,6 +305,24 @@ pub fn computed_value(
     }
 }
 
+/// A length clamped at 0 where its sign is known without layout: a mix of
+/// px and % is left for layout to clamp.
+fn non_negative(length: LengthPercentage) -> LengthPercentage {
+    if length.percent == 0.0 {
+        LengthPercentage {
+            px: length.px.max(0.0),
+            ..length
+        }
+    } else if length.px == 0.0 {
+        LengthPercentage {
+            percent: length.percent.max(0.0),
+            ..length
+        }
+    } else {
+        length
+    }
+}
+
 fn set<T>(slot: &mut T, value: Option<T>) {
     if let Some(value) = value {
         *slot = value;
@@ -327,9 +344,17 @@ fn background_image(value: &Value, source: &str, tables: &mut Tables<'_>) -> Opt
             Some(next)
         }
         Value::LinearGradient(gradient) => {
+            // The address only finds a candidate: a `style=` value is freed
+            // after its element, and its address reused by the next one's.
             let key = std::ptr::from_ref::<crate::css::value::Gradient>(gradient) as usize;
             if let Some(&id) = backgrounds.gradients.get(&key) {
-                return Some(id);
+                let same = matches!(
+                    styles.backgrounds.get(id.0 as usize),
+                    Some(BackgroundImage::LinearGradient(known)) if known == &**gradient
+                );
+                if same {
+                    return Some(id);
+                }
             }
             styles
                 .backgrounds

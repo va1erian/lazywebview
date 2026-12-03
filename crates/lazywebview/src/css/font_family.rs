@@ -9,11 +9,28 @@
 //! The normalised form is what [`FontRequest::families`](crate::FontRequest)
 //! hands the host: names separated by `", "`, a name of several identifiers
 //! joined by one space, quotes dropped unless the name holds a comma or a
-//! quote (`Arial, Helvetica Neue, sans-serif`).
+//! quote (`Arial, Helvetica Neue, sans-serif`). A generic family is written
+//! in lower case, and a quoted name spelt like one keeps its quotes, so the
+//! two stay apart (`monospace` is the generic, `"monospace"` a font name).
 
-use cssparser::Parser;
+use cssparser::{CowRcStr, Parser};
 
 use super::tokens::{PResult, invalid, keyword_of};
+
+const GENERIC: [&str; 6] = [
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+];
+
+fn generic(name: &str) -> Option<&'static str> {
+    GENERIC
+        .into_iter()
+        .find(|generic| name.eq_ignore_ascii_case(generic))
+}
 
 /// Writes the normalised list `input` holds to `out` (cleared first).
 /// Fails, leaving `out` unspecified, if it is not a valid list.
@@ -41,7 +58,7 @@ fn list(input: &mut Parser<'_>, write: &mut dyn FnMut(&str)) -> PResult<()> {
 /// One family: a string, or one or more identifiers.
 fn family(input: &mut Parser<'_>, write: &mut dyn FnMut(&str)) -> PResult<()> {
     if let Ok(name) = input.try_parse(|input| input.expect_string_cloned()) {
-        if name.contains([',', '"']) {
+        if name.contains([',', '"']) || generic(&name).is_some() {
             write("\"");
             write(&name.replace('"', "\\\""));
             write("\"");
@@ -52,14 +69,24 @@ fn family(input: &mut Parser<'_>, write: &mut dyn FnMut(&str)) -> PResult<()> {
     }
     let mut words = 0;
     let mut reserved = false;
+    let mut first: Option<CowRcStr<'_>> = None;
     while let Ok(word) = input.try_parse(|input| input.expect_ident_cloned()) {
         if words > 0 {
+            if let Some(first) = first.take() {
+                write(&first);
+            }
             write(" ");
+            write(&word);
+        } else {
+            first = Some(word.clone());
         }
-        write(&word);
         reserved = keyword_of(&word).is_some_and(|k| k.is_css_wide())
             || word.eq_ignore_ascii_case("default");
         words += 1;
+    }
+    // A lone generic keyword is written in its canonical, lower-case form.
+    if let Some(first) = first {
+        write(generic(&first).unwrap_or(&*first));
     }
     // A lone CSS-wide keyword (or `default`) is not a family name.
     if words == 0 || (words == 1 && reserved) {
@@ -92,6 +119,11 @@ mod tests {
             Some("Segoe UI, \"a,b\"")
         );
         assert_eq!(normalized("LwFixed").as_deref(), Some("LwFixed"));
+        assert_eq!(normalized("Monospace").as_deref(), Some("monospace"));
+        assert_eq!(
+            normalized("'monospace', Sans-Serif Neue").as_deref(),
+            Some("\"monospace\", Sans-Serif Neue")
+        );
     }
 
     #[test]

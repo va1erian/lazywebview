@@ -142,6 +142,9 @@ fn structural_pseudo_classes() {
     assert!(page.matches(":nth-child(odd)", page.last));
     assert!(page.matches(":nth-last-child(2)", page.last));
     assert!(page.matches("span:only-of-type", page.span));
+    assert!(page.matches("p:nth-of-type(2)", page.last));
+    assert!(page.matches("p:nth-last-of-type(2)", page.first));
+    assert!(!page.matches("p:only-of-type", page.first));
     assert!(page.matches(":last-child", page.empty));
     assert!(page.matches("a:only-child", page.link));
     assert!(!page.matches(":first-child", page.span));
@@ -194,4 +197,24 @@ fn pathological_selectors_stay_cheap() {
     assert!(!matches_in(document, false, &siblings, last));
     let nested = format!("span{}", ":not(:not(p))".repeat(10));
     assert!(!matches_in(document, false, &nested, leaf));
+}
+
+#[test]
+fn of_type_positions_are_precomputed() {
+    let mut dom = TestDom::new();
+    let body = dom.body;
+    let paragraphs: Vec<NodeId> = (0..50_000).map(|_| dom.add(body, "p", &[])).collect();
+    let document = &dom.document;
+    let sheet = parse_stylesheet("p:last-of-type, p:only-of-type { color: red }");
+    let matcher = Matcher::new(document, false);
+    let matched = paragraphs
+        .iter()
+        .filter(|&&p| {
+            sheet.rules[0]
+                .selectors
+                .iter()
+                .any(|selector| matcher.matches(selector, p))
+        })
+        .count();
+    assert_eq!(matched, 1);
 }

@@ -10,7 +10,9 @@
 use crate::css::selector::{
     AttributeCase, AttributeMatch, AttributeSelector, Combinator, Component, Selector, Simple,
 };
-use crate::dom::{Document, Element, Namespace, NodeId, known};
+use std::collections::HashMap;
+
+use crate::dom::{Document, Element, LocalName, Namespace, NodeId, known};
 
 /// What matching needs besides the selector: the document and the sibling
 /// positions computed once for it.
@@ -21,11 +23,14 @@ pub struct Matcher<'d> {
     positions: Vec<Position>,
 }
 
-/// An element's 1-based place among its parent's element children.
+/// An element's 1-based place among its parent's element children, and
+/// among those with its name.
 #[derive(Debug, Clone, Copy, Default)]
 struct Position {
     index: u32,
     from_end: u32,
+    type_index: u32,
+    type_from_end: u32,
 }
 
 /// Why a match failed, ordered by how much of the search it rules out.
@@ -40,18 +45,32 @@ enum Outcome {
 impl<'d> Matcher<'d> {
     pub fn new(document: &'d Document, quirks: bool) -> Self {
         let mut positions = vec![Position::default(); document.len()];
+        let mut totals: HashMap<LocalName, u32> = HashMap::new();
+        let mut seen: HashMap<LocalName, u32> = HashMap::new();
         for parent in document.descendants(document.root()) {
             let elements = || {
                 document
                     .children(parent)
-                    .filter(|&c| document.element(c).is_some())
+                    .filter_map(|c| Some((c, document.element(c)?.name)))
             };
-            let count = u32::try_from(elements().count()).unwrap_or(u32::MAX);
-            for (index, child) in (1..).zip(elements()) {
+            totals.clear();
+            seen.clear();
+            let mut count = 0u32;
+            for (_, name) in elements() {
+                count = count.saturating_add(1);
+                let total = totals.entry(name).or_default();
+                *total = total.saturating_add(1);
+            }
+            for (index, (child, name)) in (1..).zip(elements()) {
+                let type_index = seen.entry(name).or_default();
+                *type_index = type_index.saturating_add(1);
+                let total = totals.get(&name).copied().unwrap_or(*type_index);
                 if let Some(slot) = positions.get_mut(child.index()) {
                     *slot = Position {
                         index,
                         from_end: count.saturating_sub(index) + 1,
+                        type_index: *type_index,
+                        type_from_end: total.saturating_sub(*type_index) + 1,
                     };
                 }
             }
@@ -148,12 +167,10 @@ impl<'d> Matcher<'d> {
                     .any(|word| self.same_name(word, class))
             }),
             Simple::Attribute(attribute) => self.attribute(attribute, element),
-            Simple::Nth(nth) => {
-                nth.matches(self.position(node, element, nth.from_end, nth.of_type))
-            }
+            Simple::Nth(nth) => nth.matches(self.position(node, nth.from_end, nth.of_type)),
             Simple::OnlyChild { of_type } => {
-                self.position(node, element, false, *of_type) == 1
-                    && self.position(node, element, true, *of_type) == 1
+                self.position(node, false, *of_type) == 1
+                    && self.position(node, true, *of_type) == 1
             }
             Simple::Root => document.parent(node) == Some(document.root()),
             Simple::Empty => document
@@ -182,39 +199,18 @@ impl<'d> Matcher<'d> {
         }
     }
 
-    fn position(&self, node: NodeId, element: &Element, from_end: bool, of_type: bool) -> u32 {
-        if !of_type {
-            let position = self
-                .positions
-                .get(node.index())
-                .copied()
-                .unwrap_or_default();
-            return if from_end {
-                position.from_end
-            } else {
-                position.index
-            };
+    fn position(&self, node: NodeId, from_end: bool, of_type: bool) -> u32 {
+        let position = self
+            .positions
+            .get(node.index())
+            .copied()
+            .unwrap_or_default();
+        match (from_end, of_type) {
+            (false, false) => position.index,
+            (true, false) => position.from_end,
+            (false, true) => position.type_index,
+            (true, true) => position.type_from_end,
         }
-        let document = self.document;
-        let step = |n| {
-            if from_end {
-                document.next_sibling(n)
-            } else {
-                document.previous_sibling(n)
-            }
-        };
-        let mut position = 1u32;
-        let mut sibling = step(node);
-        while let Some(current) = sibling {
-            if document
-                .element(current)
-                .is_some_and(|e| e.name == element.name)
-            {
-                position = position.saturating_add(1);
-            }
-            sibling = step(current);
-        }
-        position
     }
 
     fn attribute(&self, selector: &AttributeSelector, element: &Element) -> bool {

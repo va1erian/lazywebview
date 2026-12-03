@@ -3,7 +3,7 @@
 //! its id, one of its classes, its tag, and the universal rest.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::css::selector::{Selector, Simple, Specificity};
 use crate::css::{MediaEnvironment, StyleRule, Stylesheet};
@@ -20,6 +20,16 @@ pub struct Entry<'s> {
     pub specificity: Specificity,
     /// Position in the cascade among rules of the same origin.
     pub order: u32,
+}
+
+/// Buffers [`RuleIndex::candidates`] reuses from one element to the next.
+#[derive(Default)]
+pub struct Scratch {
+    /// A class or id folded to lower case.
+    key: String,
+    /// The class buckets already visited, by address, so `class="a a"`
+    /// applies `.a` once without comparing every pair of classes.
+    seen: HashSet<usize>,
 }
 
 /// The rules of one origin.
@@ -103,7 +113,7 @@ impl<'s> RuleIndex<'s> {
         &self,
         element: &Element,
         names: &Names,
-        scratch: &mut String,
+        scratch: &mut Scratch,
         found: &mut dyn FnMut(&Entry<'s>),
     ) {
         let mut each =
@@ -111,32 +121,23 @@ impl<'s> RuleIndex<'s> {
         if !self.by_id.is_empty()
             && let Some(id) = element.attribute(known::ID)
         {
-            each(self.by_id.get(self.key(id, scratch)));
+            each(self.by_id.get(self.key(id, &mut scratch.key)));
         }
         if !self.by_class.is_empty()
             && let Some(classes) = element.attribute(known::CLASS)
         {
-            for (index, class) in classes.split_ascii_whitespace().enumerate() {
-                // `class="a a"` must not apply `.a` twice.
-                let repeated = classes
-                    .split_ascii_whitespace()
-                    .take(index)
-                    .any(|earlier| self.same(earlier, class));
-                if !repeated {
-                    each(self.by_class.get(self.key(class, scratch)));
+            scratch.seen.clear();
+            for class in classes.split_ascii_whitespace() {
+                let bucket = self.by_class.get(self.key(class, &mut scratch.key));
+                if let Some(bucket) = bucket
+                    && scratch.seen.insert(std::ptr::from_ref(bucket) as usize)
+                {
+                    each(Some(bucket));
                 }
             }
         }
         each(self.by_type.get(names.text(element.name)));
         each(Some(&self.universal));
-    }
-
-    fn same(&self, a: &str, b: &str) -> bool {
-        if self.fold_case {
-            a.eq_ignore_ascii_case(b)
-        } else {
-            a == b
-        }
     }
 
     fn key<'k>(&self, name: &'k str, scratch: &'k mut String) -> &'k str {

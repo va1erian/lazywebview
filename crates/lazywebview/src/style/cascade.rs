@@ -16,7 +16,7 @@ use crate::limits::MAX_STYLE_ATTRIBUTE_BYTES;
 use super::compute::{Context, DocumentColors, Tables, compute};
 use super::font::{Families, SizeContext};
 use super::hints::{self, Hint, HintNames};
-use super::index::{Entry, RuleIndex};
+use super::index::{Entry, RuleIndex, Scratch};
 use super::matching::Matcher;
 use super::sheets::{author_sheets, prefix};
 use super::values::Backgrounds;
@@ -31,7 +31,7 @@ struct Buffers<'a> {
     hints: Vec<Hint<'a>>,
     inline: Vec<Declaration>,
     scratch: Vec<Declaration>,
-    key: String,
+    index: Scratch,
 }
 
 /// Everything about the document that does not change per element.
@@ -61,7 +61,7 @@ pub fn run(document: &Document, media: &MediaEnvironment) -> Styles {
     let mut root_font_size = ComputedStyle::INITIAL.inherited.font_size;
     let mut colors = resolver.colors;
     let mut initial = ComputedStyle::INITIAL;
-    initial.inherited.color = colors.text;
+    initial.inherited.color = colors.initial;
     let body = document.html_child(known::BODY);
     for edge in document.traverse(document.root()) {
         let Edge::Open(node) = edge else {
@@ -146,13 +146,13 @@ impl<'a> Resolver<'a> {
         buffers: &mut Buffers<'a>,
         tables: &mut Tables<'_>,
     ) -> ComputedStyle {
-        self.matching(&self.ua, node, element, &mut buffers.ua, &mut buffers.key);
+        self.matching(&self.ua, node, element, &mut buffers.ua, &mut buffers.index);
         self.matching(
             &self.author,
             node,
             element,
             &mut buffers.author,
-            &mut buffers.key,
+            &mut buffers.index,
         );
         buffers.hints.clear();
         hints::collect(
@@ -195,10 +195,10 @@ impl<'a> Resolver<'a> {
         node: NodeId,
         element: &Element,
         matched: &mut Vec<Entry<'a>>,
-        key: &mut String,
+        scratch: &mut Scratch,
     ) {
         matched.clear();
-        index.candidates(element, &self.document.names, key, &mut |entry| {
+        index.candidates(element, &self.document.names, scratch, &mut |entry| {
             if self.matcher.matches(entry.selector, node) {
                 matched.push(*entry);
             }
@@ -223,6 +223,7 @@ fn document_colors(document: &Document, media: &MediaEnvironment) -> DocumentCol
         .and_then(|body| body.attribute(known::LINK))
         .and_then(legacy::color);
     DocumentColors {
+        initial: text,
         text,
         link: custom.unwrap_or(link),
     }

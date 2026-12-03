@@ -70,6 +70,14 @@ fn other_features() {
         at_both("(-webkit-min-device-pixel-ratio: 2)"),
         (false, false)
     );
+    assert_eq!(
+        at_both("screen and (-webkit-min-device-pixel-ratio: 0)"),
+        (true, true)
+    );
+    assert_eq!(at_both("(-webkit-max-device-pixel-ratio: 1)"), (true, true));
+    assert_eq!(at_both("(-webkit-device-pixel-ratio: 1)"), (true, true));
+    assert_eq!(at_both("(min-device-pixel-ratio: 0)"), (false, false));
+    assert_eq!(at_both("(-webkit-min-width: 0)"), (false, false));
     assert_eq!(at_both("(min-resolution: 1dppx)"), (true, true));
     assert_eq!(at_both("(color)"), (true, true));
 }

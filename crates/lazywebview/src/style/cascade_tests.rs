@@ -393,3 +393,70 @@ fn hostile_input_is_bounded() {
     let deepest = style_of(&styles, parent).inherited.font_size;
     assert!(deepest.is_finite() && deepest <= crate::limits::MAX_FONT_SIZE);
 }
+
+#[test]
+fn values_that_depend_on_other_properties() {
+    let mut dom = TestDom::new();
+    dom.sheet(
+        "span { line-height: 40px; vertical-align: 50% } \
+         i { padding-left: calc(0px - 4px); width: calc(10px - 20px); margin-left: calc(0px - 4px) } \
+         b { font-family: Monospace } tt { font-family: 'monospace' } \
+         .a { padding-top: 1px } .a.A { padding-top: 2px }",
+    );
+    let body = dom.body;
+    let span = dom.add(body, "span", &[]);
+    let i = dom.add(body, "i", &[]);
+    let b = dom.add(body, "b", &[]);
+    let tt = dom.add(body, "tt", &[]);
+    let classes = format!("a {}", "a ".repeat(20_000));
+    let repeated = dom.add(body, "p", &[("class", &classes)]);
+    let styles = dom.cascade(800.0);
+    let style = |node| style_of(&styles, node);
+    assert_eq!(style(span).vertical_align, VerticalAlign::Px(20.0));
+    assert_eq!(style(i).padding.left.px, 0.0);
+    assert_eq!(style(i).width, px(0.0));
+    assert_eq!(style(i).margin.left, px(-4.0), "margins may be negative");
+    assert_eq!(style(b).inherited.font_size, 13.0, "the generic family");
+    assert_eq!(
+        style(tt).inherited.font_size,
+        16.0,
+        "a font named monospace"
+    );
+    assert_eq!(style(repeated).padding.top.px, 1.0);
+}
+
+#[test]
+fn inline_gradients_are_not_confused() {
+    let mut dom = TestDom::new();
+    let body = dom.body;
+    let colours = ["red, blue", "green, yellow", "red, blue"];
+    let divs: Vec<NodeId> = colours
+        .iter()
+        .map(|c| {
+            let css = format!("background: linear-gradient({c})");
+            dom.add(body, "div", &[("style", &css)])
+        })
+        .collect();
+    let styles = dom.cascade(800.0);
+    let image = |node| {
+        let id = style_of(&styles, node).background_image;
+        id.and_then(|id| styles.backgrounds.get(id.0 as usize))
+    };
+    assert_ne!(image(divs[0]), image(divs[1]));
+    assert_eq!(image(divs[0]), image(divs[2]));
+}
+
+#[test]
+fn color_initial_is_the_schemes_text_colour() {
+    let mut dom = TestDom::new();
+    let head = dom.head;
+    dom.add(
+        head,
+        "meta",
+        &[("name", "color-scheme"), ("content", "dark")],
+    );
+    dom.sheet("p { color: red } span { color: initial }");
+    let p = dom.add(dom.body, "p", &[]);
+    let span = dom.add(p, "span", &[]);
+    assert_eq!(dom.style(span).inherited.color, rgb(255, 255, 255));
+}

@@ -19,6 +19,8 @@ use PropertyId as P;
 /// The colours HTML lets `<body>` set for the whole document.
 #[derive(Debug, Clone, Copy)]
 pub struct DocumentColors {
+    /// The initial `color`: the colour scheme's text colour.
+    pub initial: Color,
     /// The root's colour, then the body's once it is computed: what quirks
     /// mode's tables reset `color` to (`-internal-quirk-inherit`).
     pub text: Color,
@@ -89,11 +91,14 @@ pub fn compute(
     style.inherited.font_size_origin = origin;
     style.inherited.font_weight =
         font::weight(winners.get(P::FontWeight), parent.inherited.font_weight);
-    apply(P::Color, winners.get(P::Color), &mut style, context, tables);
+    // `vertical-align` percentages need the element's own line height.
+    for property in [P::Color, P::LineHeight] {
+        apply(property, winners.get(property), &mut style, context, tables);
+    }
     for &property in PropertyId::ALL {
         let done = matches!(
             property,
-            P::FontFamily | P::FontSize | P::FontWeight | P::Color
+            P::FontFamily | P::FontSize | P::FontWeight | P::Color | P::LineHeight
         );
         if !done && !BORDER_WIDTHS.contains(&property) {
             apply(property, winners.get(property), &mut style, context, tables);
@@ -123,6 +128,9 @@ fn apply(
     match specified {
         Specified::None => {}
         Specified::Inherit => inherit::copy(property, context.parent, style),
+        Specified::Initial if property == P::Color => {
+            style.inherited.color = context.colors.initial;
+        }
         Specified::Initial => inherit::copy(property, &ComputedStyle::INITIAL, style),
         Specified::Value(value, source) => {
             computed_value(property, value, source, style, context, tables);

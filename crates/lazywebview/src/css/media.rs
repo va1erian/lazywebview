@@ -297,18 +297,23 @@ fn plain_feature(
     input: &mut Parser<'_>,
     features: &mut Vec<MediaFeature>,
 ) -> PResult<()> {
+    // Chrome knows the pixel ratio only by its prefixed names, with `min-`
+    // and `max-` after the prefix: `-webkit-min-device-pixel-ratio`.
+    let (webkit, name) = name
+        .strip_prefix("-webkit-")
+        .map_or((false, name), |rest| (true, rest));
     let prefixes = [("min-", Comparison::Greater), ("max-", Comparison::Less)];
     let (comparison, base) = prefixes
         .iter()
         .find_map(|(prefix, comparison)| name.strip_prefix(prefix).map(|base| (*comparison, base)))
         .unwrap_or((Comparison::Equal, name));
-    let feature = match base {
-        "width" | "height" | "device-width" | "device-height" => {
+    let feature = match (webkit, base) {
+        (true, "device-pixel-ratio") => parse_number(input)?,
+        (false, "width" | "height" | "device-width" | "device-height") => {
             return range(base, comparison, media_length(input)?, features);
         }
-        "resolution" => resolution(input)?,
-        "-webkit-device-pixel-ratio" | "device-pixel-ratio" => parse_number(input)?,
-        "prefers-color-scheme" if comparison == Comparison::Equal => {
+        (false, "resolution") => resolution(input)?,
+        (false, "prefers-color-scheme") if comparison == Comparison::Equal => {
             let scheme = input.expect_ident_cloned()?;
             features.push(match scheme.to_ascii_lowercase().as_str() {
                 "dark" => MediaFeature::PrefersColorScheme(ColorScheme::Dark),
@@ -317,7 +322,7 @@ fn plain_feature(
             });
             return Ok(());
         }
-        "orientation" if comparison == Comparison::Equal => {
+        (false, "orientation") if comparison == Comparison::Equal => {
             let orientation = input.expect_ident_cloned()?;
             features.push(match orientation.to_ascii_lowercase().as_str() {
                 "portrait" => MediaFeature::Portrait(true),
