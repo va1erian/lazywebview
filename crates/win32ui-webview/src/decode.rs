@@ -6,12 +6,12 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use win32ui::RgbaImage;
-use windows::Win32::Foundation::GENERIC_WRITE;
+use windows::Win32::Foundation::{E_FAIL, GENERIC_WRITE};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
-    GUID_WICPixelFormat32bppRGBA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone,
-    WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
+    GUID_WICPixelFormat32bppRGBA, IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -72,28 +72,72 @@ fn factory() -> Option<IWICImagingFactory> {
 /// and scales one over [`MAX_DECODED_PIXELS`] down while decoding.
 pub fn decode(bytes: &[u8]) -> Option<Decoded> {
     let factory = factory()?;
-    // SAFETY (whole block): every interface is created by WIC above and used
-    // on this thread while `bytes` is alive; WIC copies nothing out of
-    // `bytes` after the stream is dropped at the end of this function, and
-    // all buffers handed to `CopyPixels` are sized from the dimensions WIC
-    // reported, checked below.
+    let frame = open_frame(&factory, bytes)?;
+    let (width, height) = size_of(&frame)?;
+    if width == 0 || height == 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
+        return None;
+    }
+    let (out_width, out_height) = fit(width, height);
+    let source = rgba_source(
+        &factory,
+        &frame,
+        ((out_width, out_height) != (width, height)).then_some((out_width, out_height)),
+    )?;
+    let stride = out_width.checked_mul(4)?;
+    let mut pixels = vec![0u8; usize::try_from(u64::from(stride) * u64::from(out_height)).ok()?];
+    // SAFETY: `source` is a live WIC bitmap source; `pixels` holds exactly
+    // `out_height` rows of `stride` bytes, the size it will write for a
+    // source of out_width x out_height pixels (the scaler or the unscaled
+    // frame, which `size_of` reported).
+    unsafe { source.CopyPixels(std::ptr::null(), stride, &mut pixels) }.ok()?;
+    Some(Decoded {
+        image: RgbaImage {
+            width: out_width,
+            height: out_height,
+            pixels,
+        },
+        natural: (width, height),
+    })
+}
+
+/// The first frame of the image in `bytes`. WIC reads from the memory
+/// stream while the frame is used, so the frame must not outlive `bytes`:
+/// callers decode and copy out before returning.
+fn open_frame(factory: &IWICImagingFactory, bytes: &[u8]) -> Option<IWICBitmapFrameDecode> {
+    // SAFETY: the factory is live; `InitializeFromMemory` borrows `bytes`,
+    // which the caller keeps alive for the whole decode (see above), and the
+    // stream and decoder are only used on this thread.
     unsafe {
         let stream = factory.CreateStream().ok()?;
         stream.InitializeFromMemory(bytes).ok()?;
         let decoder = factory
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
             .ok()?;
-        let frame = decoder.GetFrame(0).ok()?;
-        let (mut width, mut height) = (0, 0);
-        frame.GetSize(&mut width, &mut height).ok()?;
-        if width == 0 || height == 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
-        {
-            return None;
-        }
+        decoder.GetFrame(0).ok()
+    }
+}
+
+fn size_of(frame: &IWICBitmapFrameDecode) -> Option<(u32, u32)> {
+    let (mut width, mut height) = (0, 0);
+    // SAFETY: the frame is live and both outputs are valid for writes.
+    unsafe { frame.GetSize(&mut width, &mut height) }.ok()?;
+    Some((width, height))
+}
+
+/// `frame` as straight RGBA, scaled to `scaled` if given.
+fn rgba_source(
+    factory: &IWICImagingFactory,
+    frame: &IWICBitmapFrameDecode,
+    scaled: Option<(u32, u32)>,
+) -> Option<IWICBitmapSource> {
+    // SAFETY: the factory and the frame are live; the converter and scaler
+    // only read from the source they are initialised with, which they keep
+    // alive.
+    unsafe {
         let converter = factory.CreateFormatConverter().ok()?;
         converter
             .Initialize(
-                &frame,
+                frame,
                 &GUID_WICPixelFormat32bppRGBA,
                 WICBitmapDitherTypeNone,
                 None,
@@ -101,39 +145,18 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
                 WICBitmapPaletteTypeCustom,
             )
             .ok()?;
-        let (out_width, out_height) = fit(width, height);
-        let source: IWICBitmapSource = if (out_width, out_height) == (width, height) {
-            converter.cast().ok()?
-        } else {
-            let scaler = factory.CreateBitmapScaler().ok()?;
-            scaler
-                .Initialize(
-                    &converter,
-                    out_width,
-                    out_height,
-                    WICBitmapInterpolationModeFant,
-                )
-                .ok()?;
-            scaler.cast().ok()?
+        let Some((width, height)) = scaled else {
+            return converter.cast().ok();
         };
-        let stride = out_width.checked_mul(4)?;
-        let mut pixels =
-            vec![0u8; usize::try_from(u64::from(stride) * u64::from(out_height)).ok()?];
-        source
-            .CopyPixels(std::ptr::null(), stride, &mut pixels)
+        let scaler = factory.CreateBitmapScaler().ok()?;
+        scaler
+            .Initialize(&converter, width, height, WICBitmapInterpolationModeFant)
             .ok()?;
-        Some(Decoded {
-            image: RgbaImage {
-                width: out_width,
-                height: out_height,
-                pixels,
-            },
-            natural: (width, height),
-        })
+        scaler.cast().ok()
     }
 }
 
-/// The size `width` × `height` is decoded at: unchanged unless it has more
+/// The size `width` x `height` is decoded at: unchanged unless it has more
 /// than [`MAX_DECODED_PIXELS`], then scaled to fit keeping its aspect ratio.
 fn fit(width: u32, height: u32) -> (u32, u32) {
     let pixels = u64::from(width) * u64::from(height);
@@ -152,47 +175,48 @@ pub fn write_png(image: &RgbaImage, path: &Path) -> Result<(), String> {
         return Err("the image has no pixels or a wrong buffer size".into());
     }
     let factory = factory().ok_or("the imaging component is unavailable")?;
-    let failed = |what: &str, error: windows::core::Error| format!("{what}: {error}");
     // PNG's native 32-bit layout is BGRA.
-    let bgra: Vec<u8> = image
-        .pixels
-        .chunks_exact(4)
+    let (pixels, rest) = image.pixels.as_chunks::<4>();
+    debug_assert!(rest.is_empty());
+    let bgra: Vec<u8> = pixels
+        .iter()
         .flat_map(|p| [p[2], p[1], p[0], p[3]])
         .collect();
-    let stride = image.width * 4;
-    // SAFETY (whole block): WIC interfaces made above, used on this thread;
-    // `bgra` holds `height` rows of `stride` bytes, as checked above.
+    // SAFETY: the factory is live and used on this thread; `bgra` holds
+    // `height` rows of `width * 4` bytes, as checked above, and the file
+    // path is an owned wide string for the duration of the call.
+    unsafe { encode(&factory, image.width, image.height, &bgra, path) }
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// # Safety
+///
+/// `bgra` must hold `height` rows of `width * 4` bytes.
+unsafe fn encode(
+    factory: &IWICImagingFactory,
+    width: u32,
+    height: u32,
+    bgra: &[u8],
+    path: &Path,
+) -> windows::core::Result<()> {
+    // SAFETY: see the function's contract; every interface is made here from
+    // the live factory.
     unsafe {
-        let stream = factory.CreateStream().map_err(|e| failed("stream", e))?;
-        stream
-            .InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)
-            .map_err(|e| failed("open the output file", e))?;
-        let encoder = factory
-            .CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())
-            .map_err(|e| failed("encoder", e))?;
-        encoder
-            .Initialize(&stream, WICBitmapEncoderNoCache)
-            .map_err(|e| failed("encoder", e))?;
+        let stream = factory.CreateStream()?;
+        stream.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
+        let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
         let mut frame = None;
-        encoder
-            .CreateNewFrame(&mut frame, std::ptr::null_mut())
-            .map_err(|e| failed("frame", e))?;
-        let frame = frame.ok_or("the encoder made no frame")?;
-        frame.Initialize(None).map_err(|e| failed("frame", e))?;
-        frame
-            .SetSize(image.width, image.height)
-            .map_err(|e| failed("frame size", e))?;
+        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+        let frame = frame.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        frame.Initialize(None)?;
+        frame.SetSize(width, height)?;
         let mut format = GUID_WICPixelFormat32bppBGRA;
-        frame
-            .SetPixelFormat(&mut format)
-            .map_err(|e| failed("pixel format", e))?;
-        frame
-            .WritePixels(image.height, stride, &bgra)
-            .map_err(|e| failed("pixels", e))?;
-        frame.Commit().map_err(|e| failed("frame", e))?;
-        encoder.Commit().map_err(|e| failed("encoder", e))?;
+        frame.SetPixelFormat(&mut format)?;
+        frame.WritePixels(height, width * 4, bgra)?;
+        frame.Commit()?;
+        encoder.Commit()
     }
-    Ok(())
 }
 
 #[cfg(test)]

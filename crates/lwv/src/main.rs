@@ -1,12 +1,15 @@
 //! `lwv` — what lazywebview made of a fixture, for `tools/lw.py`.
 //!
 //!     lwv dump PAGE.html --width 800 [--height 800] --mode fixed --json OUT.json [--list OUT.txt]
+//!     lwv dump PAGE.html --width 800 --mode real --json OUT.json [--png OUT.png]
 //!     lwv bench PAGE.html... [--width 800] [--height 800]
 //!
 //! `--mode fixed` measures text like the LwFixed test font Chrome is given
 //! for the reference: every code point is 1em wide. `--mode real` needs the
 //! DirectWrite host of `win32ui-webview` (PLAN.md, track W). The height
 //! defaults to the reference viewport's (`tools/reference.py`).
+
+mod real;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -69,6 +72,7 @@ struct Args {
     mode: String,
     json: Option<PathBuf>,
     list: Option<PathBuf>,
+    png: Option<PathBuf>,
 }
 
 fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -79,6 +83,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         mode: "fixed".into(),
         json: None,
         list: None,
+        png: None,
     };
     while let Some(arg) = raw.next() {
         let mut value = || raw.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -88,6 +93,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--mode" => args.mode = value()?,
             "--json" => args.json = Some(value()?.into()),
             "--list" => args.list = Some(value()?.into()),
+            "--png" => args.png = Some(value()?.into()),
             _ => args.pages.push(arg.into()),
         }
     }
@@ -106,14 +112,12 @@ fn read(page: &PathBuf) -> Result<String, String> {
 }
 
 fn dump(args: &Args) -> Result<(), String> {
-    if args.mode != "fixed" {
-        return Err(format!(
-            "--mode {} is not available yet (PLAN.md, track W)",
-            args.mode
-        ));
-    }
-    let html = read(&args.pages[0])? + FIXED_FONT_STYLE;
-    let page = render(html, args)?;
+    let page = match args.mode.as_str() {
+        "fixed" if args.png.is_some() => return Err("--png needs --mode real".into()),
+        "fixed" => render(read(&args.pages[0])? + FIXED_FONT_STYLE, args)?,
+        "real" => real::render(read(&args.pages[0])?, args)?,
+        other => return Err(format!("--mode {other} is not fixed or real")),
+    };
     if let Some(path) = &args.json {
         std::fs::write(path, page.dump.to_json()).map_err(|e| e.to_string())?;
     }
@@ -159,7 +163,7 @@ fn main() -> ExitCode {
     let result = match raw.next().as_deref() {
         Some("dump") => parse(raw).and_then(|args| dump(&args)),
         Some("bench") => parse(raw).and_then(|args| bench(&args)),
-        _ => Err("usage: lwv dump|bench PAGE.html [--width W] [--height H] [--mode fixed|real] [--json OUT] [--list OUT]".into()),
+        _ => Err("usage: lwv dump|bench PAGE.html [--width W] [--height H] [--mode fixed|real] [--json OUT] [--list OUT] [--png OUT]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

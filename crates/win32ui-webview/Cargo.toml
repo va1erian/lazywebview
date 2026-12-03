@@ -22,6 +22,3 @@ windows = { version = "0.62", default-features = false, features = [
 
 [lints]
 workspace = true
-
-[target.'cfg(windows)'.dev-dependencies]
-png = "0.17"

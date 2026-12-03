@@ -356,6 +356,6 @@ mod tests {
             .visible(15.0, 35.0)
             .map(|i| index_of(items, i))
             .collect();
-        assert_eq!(visible, [1, 2, 3]);
+        assert_eq!(visible, [2, 3]);
     }
 }

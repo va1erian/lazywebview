@@ -39,7 +39,7 @@ pub(crate) struct RunStyle {
 }
 
 /// The text item of reading-order run `run`, with its string.
-pub(crate) fn run<'a>(list: &'a DisplayList, run: u32) -> Option<(RunStyle, &'a str)> {
+pub(crate) fn run(list: &DisplayList, run: u32) -> Option<(RunStyle, &str)> {
     let item = list.reading_order().get(run as usize)?.item;
     match list.items().get(item as usize)? {
         Item::Text {
@@ -133,6 +133,13 @@ pub fn position_at(list: &DisplayList, fonts: &Fonts, point: Point) -> Option<Te
         run: index,
         offset: u32::try_from(offset).unwrap_or(u32::MAX),
     })
+}
+
+/// Whether `point` (page px) is over a text run.
+pub fn text_at(list: &DisplayList, point: Point) -> bool {
+    (0..list.reading_order().len() as u32)
+        .filter_map(|index| run(list, index))
+        .any(|(style, _)| distance(style.rect, point) == (0.0, 0.0))
 }
 
 /// The first and last positions of the whole page.

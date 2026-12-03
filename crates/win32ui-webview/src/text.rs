@@ -40,6 +40,12 @@ impl DirectWriteHost {
         }
     }
 
+    /// A host that shares this one's fonts and images, for the thread that
+    /// lays a page out while this one stays with the painter.
+    pub fn shared(&self) -> DirectWriteHost {
+        Self::with(Arc::clone(&self.fonts), Arc::clone(&self.images))
+    }
+
     /// The faces this host resolved, for the painter that replays the list.
     pub fn fonts(&self) -> &Arc<Fonts> {
         &self.fonts
