@@ -52,6 +52,11 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
     };
     let style = cx.styles.get(style);
     let pb = extras(style, 0.0);
+    // Intrinsic widths ignore `width`, so they always follow the natural
+    // size: the image's arrival can resize the columns around it.
+    if cx.document.attribute(node, known::SRC).is_some() {
+        cx.fragments.note_image_dependency(node);
+    }
     let width = match source(cx, id, node, style) {
         Source::Alt(text) => alt_line(cx, style, text).size().width,
         Source::Natural(natural) => {
@@ -193,7 +198,7 @@ fn source<'d>(
 /// The host's size for `node`'s image, asked once per box: intrinsic
 /// sizing and layout both need it, and the host may decode to answer.
 fn image_size(cx: &mut LayoutContext<'_>, id: BoxId, node: NodeId) -> Option<Size> {
-    let index = usize::try_from(id.0).unwrap_or(usize::MAX);
+    let index = id.index();
     if let Some(Some(known)) = cx.block_cache.image_sizes.get(index) {
         return *known;
     }

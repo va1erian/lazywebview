@@ -139,9 +139,9 @@ impl Builder<'_> {
         }
         let computed = styles.get(style);
         if kind == BoxKind::Block && computed.display == Display::ListItem {
-            let marker = self
-                .counters
-                .marker(self.document, node, computed, &mut self.tree);
+            let marker =
+                self.counters
+                    .marker(self.document, styles, node, computed, &mut self.tree);
             if let Some(text) = marker {
                 let marker_style = styles.anonymous(style, Display::Inline);
                 let marker =

@@ -71,6 +71,8 @@ fn wrap_runs(
     children: &[(BoxId, Level)],
 ) {
     let mut run: Option<(BoxId, BoxId, bool)> = None;
+    // One style serves every anonymous block of this container.
+    let mut anonymous = None;
     for &(child, level) in children {
         match level {
             Level::Inline | Level::Float => {
@@ -81,11 +83,11 @@ fn wrap_runs(
                 });
             }
             Level::Block | Level::Marker => {
-                wrap(tree, styles, container, style, run.take());
+                wrap(tree, styles, container, style, &mut anonymous, run.take());
             }
         }
     }
-    wrap(tree, styles, container, style, run);
+    wrap(tree, styles, container, style, &mut anonymous, run);
 }
 
 fn wrap(
@@ -93,16 +95,15 @@ fn wrap(
     styles: &mut Styles,
     container: BoxId,
     style: crate::style::StyleId,
+    anonymous_style: &mut Option<crate::style::StyleId>,
     run: Option<(BoxId, BoxId, bool)>,
 ) {
     let Some((first, last, true)) = run else {
         return;
     };
-    let mut anonymous = LayoutBox::new(
-        BoxKind::Block,
-        None,
-        styles.anonymous(style, Display::Block),
-    );
+    let anonymous_style =
+        *anonymous_style.get_or_insert_with(|| styles.anonymous(style, Display::Block));
+    let mut anonymous = LayoutBox::new(BoxKind::Block, None, anonymous_style);
     anonymous.inline_content = true;
     let anonymous = tree.push(anonymous);
     tree.wrap(container, first, last, anonymous);

@@ -210,6 +210,24 @@ fn the_host_is_asked_for_each_image_once() {
     assert_eq!(host.image_queries, 2);
 }
 
+/// A fixed-size image's box ignores its natural size, but its intrinsic
+/// widths do not: a column sized by them must be laid out again when the
+/// image arrives.
+#[test]
+fn intrinsic_sizing_depends_on_the_natural_size() {
+    let mut page = Page::new();
+    let body = page.body;
+    let fixed = image(&mut page, body, &[(known::SRC, BROKEN)], |s| {
+        s.width = percent(100.0);
+        s.height = px(20.0);
+    });
+    let depends = page.with_context(&mut host(), |cx| {
+        cx.intrinsic_widths(box_of(cx.boxes, fixed));
+        cx.fragments.depends_on_image(fixed)
+    });
+    assert!(depends);
+}
+
 /// `inline-images-unloaded`'s banner: a block-level image with alt text
 /// is sized like a block, one line high.
 #[test]

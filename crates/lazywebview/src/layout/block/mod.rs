@@ -189,9 +189,7 @@ fn children_containing_height(
     let own = sizing::definite_height(style, containing_height, extras).or(fill);
     match own {
         Some(height) => Some(clamp_px(height - extras).max(0.0)),
-        None if cx.document.quirks_mode == QuirksMode::Quirks && !is_cell(cx, id) => {
-            containing_height
-        }
+        None if cx.document.quirks_mode == QuirksMode::Quirks => containing_height,
         None => None,
     }
 }

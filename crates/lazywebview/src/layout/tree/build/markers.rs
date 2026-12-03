@@ -2,7 +2,8 @@
 //! child carrying the string `list::marker_text` (C4) makes for its
 //! ordinal, or none when that string is empty (`list-style-type: none`).
 //!
-//! Ordinals count the items of one list in document order: the nearest
+//! Ordinals count the list items (`display: list-item`) of one list in
+//! document order: the nearest
 //! `ol`, `ul` or `menu` ancestor (an item's parent when it has none, HTML
 //! §4.4.8's list owner, so `<ol><div><li>` counts in the `ol`), from
 //! `<ol start>` (or 1), down from the item count for `<ol reversed>`, and
@@ -11,11 +12,11 @@
 //!
 //! [`BoxKind::Marker`]: crate::layout::tree::BoxKind::Marker
 
-use crate::dom::{Document, NodeId, known};
+use crate::dom::{Document, Edge, NodeId, known};
 use crate::layout::list;
 use crate::layout::tree::{BoxTree, MarkerText};
 use crate::limits::MAX_BOX_DEPTH;
-use crate::style::ComputedStyle;
+use crate::style::{ComputedStyle, Display, Styles};
 
 /// The counter of each list element that has items open around the walk.
 #[derive(Debug, Default)]
@@ -32,11 +33,12 @@ impl Counters {
     pub fn marker(
         &mut self,
         document: &Document,
+        styles: &Styles,
         item: NodeId,
         style: &ComputedStyle,
         tree: &mut BoxTree,
     ) -> Option<MarkerText> {
-        let ordinal = self.ordinal(document, item);
+        let ordinal = self.ordinal(document, styles, item);
         self.text.clear();
         list::marker_text(style.inherited.list_style_type, ordinal, &mut self.text);
         (!self.text.is_empty()).then(|| tree.push_marker_text(&self.text))
@@ -49,10 +51,10 @@ impl Counters {
         }
     }
 
-    fn ordinal(&mut self, document: &Document, item: NodeId) -> i64 {
+    fn ordinal(&mut self, document: &Document, styles: &Styles, item: NodeId) -> i64 {
         let list = owner(document, item);
         if self.lists.last().is_none_or(|&(open, _, _)| open != list) {
-            let (start, step) = numbering(document, list);
+            let (start, step) = numbering(document, styles, list);
             self.lists.push((list, start, step));
         }
         let value = document
@@ -70,21 +72,22 @@ impl Counters {
 /// The list `item` counts in. The walk up is bounded: items deeper than
 /// [`MAX_BOX_DEPTH`] have no box, so a list further up is never theirs.
 fn owner(document: &Document, item: NodeId) -> NodeId {
-    let list = |&node: &NodeId| {
-        document
-            .element(node)
-            .is_some_and(|e| e.is_html(known::OL) || e.is_html(known::UL) || e.is_html(known::MENU))
-    };
     document
         .ancestors(item)
         .take(MAX_BOX_DEPTH)
-        .find(list)
+        .find(|&node| is_list(document, node))
         .or_else(|| document.parent(item))
         .unwrap_or(item)
 }
 
+fn is_list(document: &Document, node: NodeId) -> bool {
+    document
+        .element(node)
+        .is_some_and(|e| e.is_html(known::OL) || e.is_html(known::UL) || e.is_html(known::MENU))
+}
+
 /// The first ordinal of `list` and the step between items.
-fn numbering(document: &Document, list: NodeId) -> (i64, i64) {
+fn numbering(document: &Document, styles: &Styles, list: NodeId) -> (i64, i64) {
     let Some(element) = document.element(list).filter(|e| e.is_html(known::OL)) else {
         return (1, 1);
     };
@@ -93,18 +96,32 @@ fn numbering(document: &Document, list: NodeId) -> (i64, i64) {
     if !reversed {
         return (start.unwrap_or(1), 1);
     }
-    let items = document
-        .children(list)
-        .filter(|&child| {
-            document
-                .element(child)
-                .is_some_and(|e| e.is_html(known::LI))
-        })
-        .count();
     (
-        start.unwrap_or_else(|| i64::try_from(items).unwrap_or(i64::MAX)),
+        start.unwrap_or_else(|| i64::try_from(items(document, styles, list)).unwrap_or(i64::MAX)),
         -1,
     )
+}
+
+/// The list items `list` owns: those with no nearer list around them, and
+/// a box (`display: none` hides an item and what is in it).
+fn items(document: &Document, styles: &Styles, list: NodeId) -> usize {
+    let mut count = 0;
+    let mut walk = document.traverse(list);
+    while let Some(edge) = walk.next() {
+        let Edge::Open(node) = edge else {
+            continue;
+        };
+        if node == list {
+            continue;
+        }
+        let display = styles.of(node).map(|style| styles.get(style).display);
+        if is_list(document, node) || matches!(display, None | Some(Display::None)) {
+            walk.skip_subtree();
+        } else if display == Some(Display::ListItem) {
+            count += 1;
+        }
+    }
+    count
 }
 
 /// The HTML spec's "rules for parsing integers": optional white space and
@@ -142,16 +159,34 @@ mod tests {
         let nested = page.element(wrapped, known::UL, |_| {});
         let inner = page.element(nested, known::LI, |_| {});
         let last = page.element(list, known::LI, |_| {});
+        let styles = page.styles();
         let mut counters = Counters::default();
         let document = &page.document;
         let mut ordinals = vec![
-            counters.ordinal(document, first),
-            counters.ordinal(document, wrapped),
-            counters.ordinal(document, inner),
+            counters.ordinal(document, &styles, first),
+            counters.ordinal(document, &styles, wrapped),
+            counters.ordinal(document, &styles, inner),
         ];
         counters.close(nested);
-        ordinals.push(counters.ordinal(document, last));
+        ordinals.push(counters.ordinal(document, &styles, last));
         assert_eq!(ordinals, [5, 6, 1, 7]);
+    }
+
+    #[test]
+    fn a_reversed_list_counts_down_from_the_items_it_owns() {
+        let mut page = crate::layout::block::fixture::Page::new();
+        let list = page.element_with(page.body, known::OL, &[(known::REVERSED, "")], |_| {});
+        let wrapper = page.element(list, known::DIV, |_| {});
+        let first = page.element(wrapper, known::LI, |_| {});
+        page.element(list, known::LI, |s| s.display = Display::None);
+        let nested = page.element(list, known::UL, |_| {});
+        page.element(nested, known::LI, |_| {});
+        let last = page.element(list, known::LI, |_| {});
+        let styles = page.styles();
+        let mut counters = Counters::default();
+        let document = &page.document;
+        let ordinals = [first, last].map(|item| counters.ordinal(document, &styles, item));
+        assert_eq!(ordinals, [2, 1]);
     }
 
     #[test]
