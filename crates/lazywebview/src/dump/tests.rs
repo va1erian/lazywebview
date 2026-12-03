@@ -1,6 +1,6 @@
 use super::*;
 use crate::css::MediaEnvironment;
-use crate::dom::{Attribute, Doctype, Document, Namespace, NodeId, known};
+use crate::dom::{Attribute, Doctype, Document, Namespace, NodeId, QuirksMode, known};
 use crate::geom::{Edges, Point, Size};
 use crate::host::FontId;
 use crate::layout::fragment::Child;
@@ -293,6 +293,8 @@ fn json_carries_viewport_doctype_and_quirks() {
         name: "html".to_owned(),
         ..Doctype::default()
     });
+    // The page was parsed without a doctype, which is quirks mode.
+    page.document.quirks_mode = QuirksMode::NoQuirks;
     let dump = build(
         &page.document,
         &styles(&page.document),
