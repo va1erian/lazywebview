@@ -191,7 +191,7 @@ module.
 
 | Crate | What | Depends on |
 |---|---|---|
-| `lazywebview` | the engine | std only, plus what P0's spikes admit |
+| `lazywebview` | the engine | std, `cssparser` (CSS tokenising and rule parsing only), `unicode-linebreak` (UAX #14); see `docs/DECISIONS.md` |
 | `win32ui-webview` | `Host` over DirectWrite, display-list painter over Direct2D, the `WebView` control | lazywebview, win32ui |
 | `lwv` | harness CLI: `dump`, `bench` | lazywebview (`dump` feature) |
 | `size-probe` | smallest consumer, for the size gate | lazywebview |
@@ -288,10 +288,21 @@ names the files it may touch.
 - **P0-1 Dependency spikes.** For each candidate, link it into `size-probe`
   and record `lw.py size` in `docs/DECISIONS.md`: HTML (hand-written tokenizer
   + tree builder vs `html5ever`), CSS (hand-written vs `cssparser`), line
-  breaking (`unicode-linebreak` vs a hand-written UAX #14 subset). Default
-  expectation: hand-written for all three; a dependency is admitted only if
-  its measured cost is under 150 KiB and it removes more risk than it adds.
-  — *Decision table committed.*
+  breaking (`unicode-linebreak` vs a hand-written UAX #14 subset). A
+  dependency is admitted only if its measured cost is under 150 KiB and it
+  removes more risk than it adds. — *Done (`docs/DECISIONS.md`):*
+  - *HTML is hand-written: `html5ever` costs about 540 KiB, a quarter of the
+    budget.*
+  - *`cssparser` (23.5 KiB) is admitted for tokenising and rule/declaration
+    parsing only; value parsing, selectors and the cascade are hand-written,
+    and the number is re-measured once values are parsed through it.*
+  - *`unicode-linebreak` (22 KiB, no dependencies) is admitted.*
+
+  *Neither crate is in `Cargo.toml` yet. The track that first uses one (B,
+  C2) adds it together with its transitive crates to `ALLOWED` in
+  `.github/check_dependencies.py`, and states the `lw.py size` delta in its
+  PR. Bidi and charset decoding (`unicode-bidi` 42.5 KiB, `encoding_rs`
+  160 KiB) are not decided: both may be the host's job.*
 - **P0-2 Internal interfaces.** `dom::Document`, `css::Stylesheet`,
   `style::ComputedStyle`, the layout entry points (`intrinsic_widths(box)`,
   `layout(box, Space) -> Laid`) and the fragment tree, as

@@ -9,8 +9,9 @@ a [win32ui](https://github.com/va1erian/win32ui) control.
 - [docs/DUMP.md](docs/DUMP.md) — the format the engine and Chrome are compared in.
 - [docs/HOSTS.md](docs/HOSTS.md) — what win32ui and xui offer a host today.
 
-Status: contract and test harness only; the engine is a stub that renders
-nothing (every score in `scoreboard.json` is 0).
+Status: P0 is done: the public contract and the interfaces between engine
+modules are frozen, the pipeline runs end to end over stubs, and CI enforces
+the gates. The engine does not render anything yet; that is P1.
 
 ```bash
 python -I -X utf8 tools/lw.py score     # needs Rust 1.100.1; Chrome only for `ref`
