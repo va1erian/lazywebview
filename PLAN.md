@@ -51,8 +51,8 @@ Fourteen real mails (private; `lw.py extract` turns them into fixtures
 ## Architecture
 
 ```
-            html: &str                        Host (trait, implemented by the embedder)
-                │                              ├ font(request) -> FontId
+  html: &str, &RenderOptions                  Host (trait, implemented by the embedder)
+     (viewport, color scheme)                  ├ font(request) -> FontId
    ┌────────────▼─────────────┐                ├ font_metrics(font, size)
    │ html    tokenizer + tree │                ├ text_width(font, size, text)
    │ css     parser, selectors│                └ image_size(url)
@@ -61,7 +61,8 @@ Fourteen real mails (private; `lw.py extract` turns them into fixtures
    │ paint   fragments -> list│
    └────────────┬─────────────┘
                 ▼
-        DisplayList  (rects, borders, text runs, images, tiles, gradients, clips; links)
+        DisplayList  (rects, borders, text runs, images, tiles, gradients, clips;
+                │     links, image URLs, text in reading order)
                 │ replayed by
    ┌────────────┴───────────┬───────────────────────┐
  win32ui-webview        xui widget (later)        anything else
@@ -76,19 +77,28 @@ toolkits as they are today: win32ui has `TextSystem`/`Font::width` (usable off
 the UI thread) and xui has `TextShaper`, and neither exposes glyph runs.
 
 **Scrolling is replay, not tiles.** The display list is flat and in paint
-order; `DisplayList::visible(top, bottom)` returns the slice a viewport needs
-(a band index built once per layout). A frame is a few hundred Direct2D calls,
-so there is no tile cache, no 48 MB budget and no engine round-trip while
-scrolling.
+order; `DisplayList::visible(top, bottom)` iterates over the items a viewport
+needs, from an index built once per layout. Paint order is not top to bottom
+(every block background precedes all text), so it is not a slice: each item
+has a *visible extent*, its bounds cut by every clip around it, and items are
+grouped in chunks of 32 with the union of their extents. A query skips the
+chunks that miss the band and tests the rest. A pop gets its push's extent
+and nothing inside a clip can reach beyond the clip, so the clips in what it
+returns are balanced by construction. A frame is a few hundred Direct2D
+calls, so there is no tile cache, no 48 MB budget and no engine round-trip
+while scrolling.
 
 **No opacity groups.** Neither canvas has layers; `opacity` is folded into each
 colour's and image's alpha. Overlapping children of a translucent box blend
 slightly differently from Chrome; accepted.
 
 **Threading.** `render` is a plain function over `&str` and `&mut dyn Host`;
-nothing in the engine is `!Send`. A host runs it on a worker and swaps the
-finished list in. A late image size means another `render`; at ≤ 100 ms that is
-cheaper than incremental layout and far simpler.
+nothing in the engine is `!Send`. A host runs it on a worker with
+`RENDER_STACK_BYTES` of stack and swaps the finished list in. A late image
+size means another `render`, but only for an image whose `ImageRef` says
+`affects_layout` (layout used its natural size); any other image that arrives
+needs only a repaint. At ≤ 100 ms a re-render is cheaper than incremental
+layout and far simpler.
 
 **Hostile input.** Mail is written by strangers. The engine never panics,
 never recurses or allocates without a bound (nesting depth, node count, style
@@ -98,8 +108,83 @@ checked operations, and has no code path that opens a file or a socket. A
 host resolves only what its `ImageFetcher` is given and must refuse `file:`,
 UNC and other local schemes. `lazywebview` is `#![forbid(unsafe_code)]`.
 
-The contract types exist now in `crates/lazywebview/src/{host,display_list,
-geom,dump}.rs`. They are a **draft until P0 freezes them**.
+### The public contract (frozen at P0-3)
+
+`render(html, &mut dyn Host, &RenderOptions) -> Page` and the types in
+`crates/lazywebview/src/{lib,host,display_list,geom,dump}.rs`. Changing one
+needs a PLAN.md edit in the same PR. What P0-3 changed in the draft, and why:
+
+| Change | Why |
+|---|---|
+| `render` takes `&RenderOptions { width, height, color_scheme }` instead of a width | `vh`, `@media (max-height)` and `prefers-color-scheme` are in scope, and in quirks mode `html`/`body` fill the viewport's height (`parse-quirks-no-doctype`: body is 784 px high in an 800 px viewport). `#[non_exhaustive]`, built with `RenderOptions::new`. |
+| `Item::Text` has `rect` + `baseline` instead of `origin` + `width`, and `letter_spacing`, `word_spacing` | The text's vertical extent was missing, which culling, hit-testing and the selection highlight need. Letter-spacing, word-spacing and `text-align: justify` are in scope, and a host can only draw them if the item says them. Justification is folded into `word_spacing`. |
+| `DisplayList` fields are private. It is built by a `DisplayListBuilder` and read through accessors | The culling index must match the items. The builder also drops unmatched pops and closes open pushes, so no list, hand-built ones included, has unbalanced clips. |
+| `visible(top, bottom)` returns an iterator (`Visible`), not `&[Item]` | Paint order is not y order, so no contiguous slice both culls and stays balanced (see "Scrolling"). |
+| `images: Vec<ImageRef { url, affects_layout }>` | Every `<img>` that was laid out is listed, sized or not. The host learns what to fetch from it and whether an arrival needs a re-render or only a repaint. The draft listed only images that produced an item, so an image whose size was unknown (and so drew nothing) was never fetched. |
+| `reading_order: Vec<TextRun { item, before: Separator }>`, `TextPosition`, `selected_text`, `run_text` | Selection and Ctrl+C. Reading order is document order, which is not paint order (floats paint first). The separators (space for a soft wrap, newline, paragraph, tab between cells) can't be recovered from geometry. |
+| `link_at(point)`, `Item::bounds()`, `DisplayList::text(range)` | Small helpers so each host doesn't re-derive them. |
+| `RENDER_STACK_BYTES` (8 MiB) | A stack overflow aborts the host. The box tree's depth is bounded, so the stack layout needs is bounded too, and the host has to know how much to give it. Provisional until layout exists to measure (track T). |
+| `Dump` has `viewport: [w, h]` and `doctype`. It is built inside `render` | The reference has both. Building it from DOM, styles and fragments in one place means no track touches the dump. |
+
+Kept as drafted: `Host`, `FontRequest`, `FontMetrics` (both toolkits measure
+text and report ascent, descent, line gap and x-height; underline metrics are
+an open question, see "Risks"), `Link` (one per line piece; the later wins
+where links overlap), `Color`/`Rect`/`Edges`/`Radii`, and folding opacity into
+alpha. Both canvases can draw everything `Item` describes: rounded rects,
+per-side borders, images with opacity, tiled images, linear gradients and
+rounded clips (docs/HOSTS.md).
+
+### Internal interfaces (P0-2)
+
+Each engine module's entry point and types are in place as compiling stubs,
+so that every P1 track can fill in its own files:
+
+- `html::parse(&str) -> dom::Document`.
+- `style::cascade(&Document, &MediaEnvironment) -> Styles`.
+- `layout::tree::build::build(&Document, &mut Styles) -> BoxTree`.
+- `layout::layout(.., viewport) -> FragmentTree`.
+- `paint::paint(..) -> DisplayList`.
+- `dump::build(..) -> Dump`.
+
+`limits.rs` holds every hostile-input bound. Until the last P1 track lands,
+`lib.rs` allows dead code; that track's PR removes the allowance.
+
+**The layout contract** (`layout/context.rs`, whose doc comment is the
+specification). A box answers two questions:
+
+- `intrinsic_widths(box)` gives min- and max-content border-box widths with
+  `width: auto`. They are memoised per box and **never computed by laying out**.
+- `layout(box, Space) -> Laid` gives a fragment, the used margins and the
+  first and last baselines. It is memoised per box and per distinct `Space`,
+  and capped at `MAX_LAYOUTS_PER_BOX`.
+
+A `Space` holds the containing width, the available width, an optional
+containing height, and `Sizing::{Stretch, FitContent, Exact(w)}`.
+
+Formatting contexts reach any box that establishes an independent formatting
+context only through those two calls, which are the one dispatcher. Memoising
+and the depth guard therefore hold by construction rather than by four
+agents' discipline. There are no trial layouts. A table cell is laid out once
+at `Exact(column width)`, which keeps 18 nested tables linear.
+
+Fragments are immutable and live in an arena. A child link carries the
+child's offset from its parent's border box, so a parent places a child after
+laying it out and a cached fragment can be placed anywhere. Page coordinates
+are summed in one final walk.
+
+The rest of the contract:
+
+- Every element's box yields at least one `Box` fragment with its `NodeId`
+  and used edges, table rows and row groups included.
+- Text fragments are ascent + descent high, one per text node per line.
+- Line breaking is behind `inline::breaks::opportunities(&str) ->
+  (offset, Allowed | Mandatory)`.
+- Floats are behind `float::FloatContext::{room, place, clear, bottom}`.
+- CSS parsing is behind `css::parse_stylesheet(&str)` and
+  `parse_declarations(&str, &mut Vec)`, which return engine-owned types.
+
+So P0-1's choice of `cssparser` or `unicode-linebreak` stays private to one
+module.
 
 ### Crates
 
@@ -120,8 +205,32 @@ geom,dump}.rs`. They are a **draft until P0 freezes them**.
 | `css/` | CSS Syntax tokenizer, declarations, values, shorthands, selectors, `@media`, `@font-face` (ignored), `@supports` | `Stylesheet` |
 | `style/` | UA sheet (standards + quirks), presentational attributes, cascade, inheritance, computed values | `ComputedStyle` per element |
 | `layout/` | box tree, block, inline, table, float, list, replaced; intrinsic sizes with memoisation | fragment tree |
-| `paint/` | fragments → `DisplayList`, links, band index | `DisplayList` |
-| `dump.rs` | the harness dump (`dump` feature) | JSON |
+| `paint/` | fragments → `DisplayList`, links, images, reading order | `DisplayList` |
+| `display_list.rs`, `display_list/` | the list, its builder and the culling index | — |
+| `dump.rs`, `dump/` | the harness dump (`dump` feature), built from DOM + styles + fragments | JSON |
+| `limits.rs` | every bound on hostile input, with its reason | — |
+
+### Module ownership
+
+After P0, each P1 track owns these files and touches no others. If finishing
+needs a change in someone else's file, the PR names the owner and the change
+instead of making it. The frozen files change only with a PLAN.md edit.
+
+| Track | Owns | Frozen, read by it |
+|---|---|---|
+| **A** HTML parser | `html/` (everything), `dom/mutate.rs` (may add operations) | `dom/{mod,name,traverse}.rs` (may add known names to `name.rs`) |
+| **B** CSS + cascade | `css/` (everything; `property.rs` gains properties), `style/` except the frozen types | `style/computed.rs` (adding a property's field is allowed), `style/mod.rs` (`Styles`, `cascade`'s signature) |
+| **C1** box tree, block, replaced | `layout/tree/build.rs`, `layout/block/` (incl. a new `sizing.rs` the other tracks call), `layout/replaced.rs` | `layout/{context,fragment}.rs`, `layout/tree/mod.rs` |
+| **C2** inline + text | `layout/inline/` (incl. `breaks.rs`) | as C1; calls `float.rs` |
+| **C3** tables | `layout/table/` (incl. `fix_up`) | as C1 |
+| **C4** floats, lists | `layout/float.rs`, `layout/list.rs` | as C1 |
+| **D** paint | `paint/` | `display_list.rs` and `display_list/` (the builder's API), `layout/fragment.rs` |
+| **W** win32ui host | `crates/win32ui-webview` | the public contract |
+| **T** tooling | `tools/`, `corpus/micro/`, fuzz targets, `crates/lwv` | — |
+| P0 (done) | `limits.rs`, `layout/placeholder.rs` (deleted by the last of C1–C3 to stop calling it), `dump.rs`, `dump/` | — |
+
+`layout/mod.rs` and `lib.rs` wire the pipeline; a track that needs a new
+module declared there says so in its PR.
 
 ## CSS and HTML scope
 
@@ -184,7 +293,7 @@ names the files it may touch.
   — *Decision table committed.*
 - **P0-2 Internal interfaces.** `dom::Document`, `css::Stylesheet`,
   `style::ComputedStyle`, the layout entry points (`intrinsic_widths(box)`,
-  `layout(box, containing_width) -> Fragment`) and the fragment tree, as
+  `layout(box, Space) -> Laid`) and the fragment tree, as
   compiling types with `todo`-free stubs, so tracks A–D can build against
   them. Also `limits.rs` (see "Hostile input"). — *`cargo build --workspace`
   green.*
@@ -214,7 +323,7 @@ visible while the others are unfinished.
 | **C2** Inline + text | `layout/inline/` | C1's entry points | `text` = 1.000 on `inline-*`; `layout` = 1.000 on `inline-*` |
 | **C3** Tables | `layout/table/` | C1's entry points | `layout` = 1.000 on `table-*`; `table-nested-deep` under 5 ms |
 | **C4** Floats, lists | `layout/{float,list}` | C1, C2 | `layout` = 1.000 on `block-float`, `block-lists` |
-| **D** Paint | `paint/` | fragment tree (P0) | display-list snapshots for `paint-*` reviewed and committed; `visible()` property test |
+| **D** Paint | `paint/` | fragment tree (P0) | display-list snapshots for `paint-*` reviewed and committed; links, images and reading order tested |
 | **W** win32ui host | `crates/win32ui-webview` | P0-3 only | see below |
 | **T** Tooling | `tools/`, `corpus/micro/`, fuzz | — | see below |
 
@@ -236,13 +345,21 @@ Notes per track:
   inherit `font-size`/`color`/`line-height` etc. in quirks mode) → computed
   values. Can run on Chrome-correct DOMs only once A lands; until then work
   from `css-*` fixtures and unit tests.
-- **C1** — Margin collapsing, auto margins, `box-sizing`, min/max, percentage
-  resolution, replaced-element sizing. Owns the shared contract every
-  formatting context implements, including **intrinsic-size memoisation**:
-  each box caches min-/max-content width, and a table cell is laid out at
-  most once per distinct available width. This is the rule that keeps 18-deep
-  tables linear; litehtml went exponential here and needed a patch.
-- **C2** — White-space collapsing, line breaking (UAX #14 per P0-1), line box
+- **C1** — The box tree builder (anonymous blocks, `inline_content`, list
+  markers through `list::marker_text`, calling `table::fix_up`), margin
+  collapsing, auto margins, `box-sizing`, min/max, percentage resolution,
+  replaced-element sizing (recording `FragmentTree::note_image_dependency`
+  when the host's natural size decided a box), and `block/sizing.rs`: width
+  and margins from a `Space`, and intrinsic contributions, which C2–C4 call.
+  The contract every formatting context implements is P0's
+  `layout/context.rs`, including **intrinsic-size memoisation** and the
+  per-`Space` layout memo: a table cell is laid out at most once per distinct
+  space. This is the rule that keeps 18-deep tables linear; litehtml went
+  exponential here and needed a patch. C1 is its first user and proposes
+  changes to it through PLAN.md.
+- **C2** — `inline::layout` and `inline::intrinsic_widths`, which block calls
+  for an `inline_content` container. White-space collapsing, line breaking
+  (UAX #14 per P0-1, behind `inline::breaks::opportunities`), line box
   height and baseline alignment, `vertical-align`, `text-align`, inline-block
   and inline images as atomic inlines, the line-height quirk that both
   quirks and limited-quirks mode apply (an image alone in a cell gets no
@@ -258,13 +375,34 @@ Notes per track:
   column width distribution with percentages/pixels/auto, `width` as a
   minimum against min-content, spans, row heights and `height` on cells and
   rows, `border-collapse` conflict resolution, `display: block` on cells.
+  Anonymous boxes are `table::fix_up` on the box tree. Column widths come
+  from cells' `intrinsic_widths` only; each cell is laid out once through
+  `LayoutContext::layout` with `Sizing::Exact(width)`. Vertical alignment
+  re-pushes the cell's fragment with its content offset. Rows and row groups
+  get fragments, because the dump compares their boxes.
+- **C4** — `float::FloatContext`: `room` for lines and for blocks that
+  establish a formatting context, `place`, `clear`, `bottom`, in coordinates
+  of the formatting context root; C1 creates one per root and C2 queries it.
+  `list::marker_text` for every `list-style-type` with `start`, `reversed`
+  and `value`, and placing outside markers.
 - **D** — Emit a clip only where the page needs one (`overflow: hidden`,
   rounded images): a clip per box makes every frame several times dearer, as
   LazyOS found. Painting order (CSS 2.1 appendix E, without z-index), background
   positioning/tiling, border geometry with radii, text decorations as rects,
-  clips, opacity folding, link rectangles, the band index. Tested by snapshot
-  of `lwv dump --list` text, reviewed by eye once per fixture.
-- **W** — Starts the day P0-3 lands, against hand-built display lists:
+  clips, opacity folding, and through `DisplayListBuilder`: link rectangles
+  (one per box fragment of an `a[href]`), the image list (`<img>` and
+  backgrounds, `affects_layout` from the fragment tree) and the reading order
+  with its separators. The culling index and `visible()` (with its property
+  test) are P0-3's and come from `DisplayListBuilder::build`. Tested by
+  snapshot of `lwv dump --list` text, reviewed by eye once per fixture.
+- **W** — Starts the day P0-3 lands, against display lists hand-built with
+  `DisplayListBuilder`. It renders on a worker thread with
+  `RENDER_STACK_BYTES` of stack and passes `RenderOptions` (viewport, light or
+  dark). It replays `visible(top, bottom)` and draws `Item::Text` at
+  `(rect.x, baseline)` with its letter and word spacing. Images come from
+  `images()`: fetch each one and re-render only for those that
+  `affects_layout`. Selection hit-tests text rects, measures prefixes for the
+  offset, and copies with `selected_text`. Links use `link_at`.
   1. `Host` over win32ui's `TextSystem` (font matching like Chrome on Windows:
      default `Times New Roman` 16 px, `sans-serif` → Arial, `monospace` →
      Consolas 13 px, `Helvetica` → Arial), which makes `lwv --mode real` work.
@@ -279,7 +417,12 @@ Notes per track:
      cache; a worker thread for `render`.
   — *Done when `pixel` ≥ 0.98 on the micro-fixtures in real mode, a scroll
   frame replays in ≤ 4 ms on `m02`, and the `view` example opens every mail.*
-- **T** — Owns the harness. Fuzzing the LazyOS way: a `fuzz` cargo feature
+- **T** — Owns the harness. `html::parse` and `css::parse_*` are crate-private;
+  the `fuzz` feature makes them reachable for the external `cargo fuzz`
+  targets (a `#[cfg(feature = "fuzz")]` re-export in `lib.rs`, T's one line
+  there). Measure the stack `render` uses on `table-nested-deep` scaled to
+  `MAX_BOX_DEPTH` in a debug build, and set `RENDER_STACK_BYTES` from it.
+  Fuzzing the LazyOS way: a `fuzz` cargo feature
   with seeded, deterministic mutation tests that run in `cargo test` on CI
   (HTML tokenizer and tree builder, CSS parser, whole `render`, seeded with
   the fixtures), plus `cargo fuzz` targets for long local runs: no panic, no
@@ -348,3 +491,7 @@ C1's stubs); C2 and C4 join when C1's entry points are real.
   repository; track W owns getting them merged.
 - **Folded opacity and no bidi** are visible approximations. Both are listed
   in "Later"; neither appears in the corpus beyond `direction: ltr`.
+- **Underline position and thickness** are not in `FontMetrics` (win32ui's
+  `Font::metrics()` does not report them). Paint derives them from the font
+  size; if `pixel` misses trace back to it, adding two fields is a contract
+  change for P2.

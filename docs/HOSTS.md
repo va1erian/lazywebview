@@ -58,3 +58,36 @@ Option<Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>>)`,
 `set_background(Color)`, `is_ready()`, `invalidate()`, `AsControl::control()`,
 and the event `LinkClicked(String)`. Selection and copy happen inside the
 view. `win32ui-webview::WebView` keeps this shape so the swap is one line.
+
+## What the frozen contract gives a host (P0-3)
+
+How each need of a mail view maps onto `lazywebview`'s public API. PLAN.md,
+"The public contract", says why each piece is there.
+
+- **Rendering**: `render(html, &mut host, &RenderOptions::new(width, height))`
+  on a worker thread with `RENDER_STACK_BYTES` of stack. Set
+  `color_scheme = ColorScheme::Dark` for a dark theme
+  (`@media (prefers-color-scheme: dark)`). Re-render on a width change.
+- **Scrolling**: replay `list.visible(top - 4.0, bottom + 4.0)`, widened a few
+  px for glyph overhang. It is an iterator in paint order whose clip pushes
+  and pops are balanced, so a painter can map `PushClip`/`PopClip` straight
+  onto `push_clip(_rounded)`/`pop_clip` without a stack of its own.
+- **Text**: draw `Item::Text` with its origin at `(rect.x, baseline)`, in
+  `color` (alpha included), with `letter_spacing` after every character and
+  `word_spacing` after every U+0020. win32ui needs the PRs listed above for
+  alpha, baseline origin and spacing. xui's `TextShaper` has no spacing
+  either, so its host splits the run at spaces when `word_spacing` is not 0.
+- **Images**: `list.images()` lists every image URL the page laid out. Fetch
+  each through the `ImageFetcher` (never `file:` or UNC). When one arrives,
+  re-render if `affects_layout`, otherwise just invalidate.
+  `Item::Image::image` and `Item::Tiles::image` index the same list.
+- **Links**: `list.link_at(point)` gives the `href` under the pointer, for
+  the hand cursor and `LinkClicked`. The host vets the URL scheme.
+- **Selection and copy**: hit-test `Item::Text::rect` for the runs in
+  `list.reading_order()`, and find the byte offset by measuring prefixes of
+  `list.run_text(run)` with the same font. Highlight from the run rects, and
+  copy `list.selected_text(anchor, focus)`, which inserts the space, newline
+  or tab between runs that Chrome's copy would.
+- **Tests without the engine**: build lists by hand with
+  `DisplayListBuilder`, which balances clips and builds the culling index
+  just as paint's lists do.
