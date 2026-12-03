@@ -1,0 +1,187 @@
+use super::*;
+use crate::css::MediaEnvironment;
+use crate::dom::Namespace;
+use crate::layout::block::fixture::{Page, px, some};
+use crate::style::cascade;
+
+const MEDIA: MediaEnvironment = MediaEnvironment {
+    width: 800.0,
+    height: 800.0,
+    color_scheme: crate::ColorScheme::Light,
+};
+
+fn tree_of(page: &Page) -> BoxTree {
+    let mut styles = page.styles();
+    build(&page.document, &mut styles)
+}
+
+/// The children of `id`: their kind, element and `inline_content`.
+fn kids(tree: &BoxTree, id: BoxId) -> Vec<(BoxKind, Option<NodeId>, bool)> {
+    tree.children(id)
+        .filter_map(|child| tree.get(child))
+        .map(|b| (b.kind, b.node, b.inline_content))
+        .collect()
+}
+
+fn body_box(tree: &BoxTree, page: &Page) -> BoxId {
+    crate::layout::block::fixture::box_of(tree, page.body)
+}
+
+#[test]
+fn display_none_subtrees_get_no_boxes() {
+    let document = crate::html::parse("");
+    let mut styles = cascade(&document, &MEDIA);
+    let tree = build(&document, &mut styles);
+    let root = tree.root();
+    assert!(root.is_some());
+    let kids: Vec<_> = root.into_iter().flat_map(|r| tree.children(r)).collect();
+    assert_eq!(kids.len(), 1, "head has no box, body has one");
+    let body = kids.first().and_then(|&b| tree.get(b));
+    assert_eq!(body.and_then(|b| b.node), document.html_child(known::BODY));
+}
+
+#[test]
+fn nesting_beyond_the_limit_gets_no_boxes() {
+    let mut document = crate::html::parse("");
+    let mut parent = document.html_child(known::BODY).unwrap_or(document.root());
+    for _ in 0..MAX_BOX_DEPTH * 2 {
+        let Some(div) = document.create_element(known::DIV, Namespace::Html, Vec::new()) else {
+            break;
+        };
+        document.append(parent, div);
+        parent = div;
+    }
+    let mut styles = cascade(&document, &MEDIA);
+    let tree = build(&document, &mut styles);
+    let mut depth = 0;
+    let mut next = tree.root();
+    while let Some(id) = next {
+        depth += 1;
+        next = tree.first_child(id);
+    }
+    assert_eq!(depth, MAX_BOX_DEPTH);
+}
+
+#[test]
+fn inline_runs_among_blocks_get_anonymous_blocks() {
+    let mut page = Page::new();
+    let body = page.body;
+    page.text(body, "\n  ");
+    let div = page.element(body, known::DIV, |_| {});
+    let text = page.text(div, "all inline");
+    let span = page.element(body, known::SPAN, |_| {});
+    page.text(span, "between");
+    let float = page.element(body, known::DIV, |s| s.float = Float::Left);
+    let last = page.element(body, known::P, |_| {});
+    let lone_float = page.element(body, known::DIV, |s| s.float = Float::Right);
+    let tree = tree_of(&page);
+    let body_box = body_box(&tree, &page);
+    assert!(!some(tree.get(body_box)).inline_content);
+    assert_eq!(
+        kids(&tree, body_box),
+        [
+            (BoxKind::Block, None, true),
+            (BoxKind::Block, Some(div), true),
+            (BoxKind::Block, None, true),
+            (BoxKind::Block, Some(last), false),
+            (BoxKind::Block, Some(lone_float), false),
+        ]
+    );
+    let div_box = crate::layout::block::fixture::box_of(&tree, div);
+    assert_eq!(kids(&tree, div_box), [(BoxKind::Text, Some(text), false)]);
+    let run = some(tree.children(body_box).nth(2));
+    let run: Vec<_> = kids(&tree, run)
+        .into_iter()
+        .map(|(_, node, _)| node)
+        .collect();
+    assert_eq!(run, [Some(span), Some(float)], "the float joins the run");
+}
+
+#[test]
+fn a_block_inside_an_inline_splits_it() {
+    let mut page = Page::new();
+    let body = page.body;
+    let outer = page.element(body, known::SPAN, |_| {});
+    let inner = page.element(outer, known::B, |_| {});
+    page.text(inner, "before");
+    let block = page.element(inner, known::DIV, |_| {});
+    page.text(block, "inside");
+    page.text(inner, "after");
+    page.text(outer, "tail");
+    let tree = tree_of(&page);
+    let body_box = body_box(&tree, &page);
+    let children: Vec<BoxId> = tree.children(body_box).collect();
+    assert_eq!(
+        kids(&tree, body_box),
+        [
+            (BoxKind::Block, None, true),
+            (BoxKind::Block, Some(block), true),
+            (BoxKind::Block, None, true),
+        ]
+    );
+    let after = some(children.get(2).copied());
+    let continued = some(tree.first_child(after));
+    assert_eq!(some(tree.get(continued)).node, Some(outer));
+    assert_eq!(
+        kids(&tree, continued),
+        [
+            (BoxKind::Inline, Some(inner), false),
+            (BoxKind::Text, page.document.last_child(outer), false),
+        ]
+    );
+}
+
+#[test]
+fn images_are_replaced_whatever_their_display() {
+    let mut page = Page::new();
+    let body = page.body;
+    let inline = page.element(body, known::IMG, |_| {});
+    let block = page.element(body, known::IMG, |s| s.display = Display::Block);
+    let tree = tree_of(&page);
+    let body_box = body_box(&tree, &page);
+    assert_eq!(
+        kids(&tree, body_box),
+        [
+            (BoxKind::Block, None, true),
+            (BoxKind::Replaced, Some(block), false),
+        ]
+    );
+    let anonymous = some(tree.first_child(body_box));
+    assert_eq!(
+        kids(&tree, anonymous),
+        [(BoxKind::Replaced, Some(inline), false)]
+    );
+}
+
+#[test]
+fn list_items_get_no_marker_while_its_text_is_empty() {
+    let mut page = Page::new();
+    let body = page.body;
+    let list = page.element(body, known::OL, |_| {});
+    let item = page.element(list, known::LI, |s| s.height = px(16.0));
+    page.text(item, "one");
+    let tree = tree_of(&page);
+    let item_box = crate::layout::block::fixture::box_of(&tree, item);
+    assert!(
+        tree.children(item_box)
+            .all(|child| !matches!(some(tree.get(child)).kind, BoxKind::Marker(_)))
+    );
+}
+
+#[test]
+fn deep_inlines_split_by_many_blocks_stay_bounded() {
+    let mut page = Page::new();
+    let mut parent = page.body;
+    for _ in 0..MAX_BOX_DEPTH - 8 {
+        parent = page.element(parent, known::SPAN, |_| {});
+    }
+    for _ in 0..200 {
+        page.element(parent, known::DIV, |_| {});
+        page.text(parent, "x");
+    }
+    let tree = tree_of(&page);
+    // Each text after a block continues the ~250 cut inlines: boxes grow as
+    // blocks times depth, which the continuation budget bounds.
+    assert!(tree.len() <= page.document.len() + MAX_NODES + 400);
+    assert!(tree.len() > 200 * 200);
+}

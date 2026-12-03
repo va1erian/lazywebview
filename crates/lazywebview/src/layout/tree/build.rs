@@ -1,63 +1,235 @@
 //! Building the box tree from the DOM and computed styles (track C1).
 //!
-//! Owns: one box per rendered element and text node, `display: none`
-//! subtrees skipped, [`MAX_BOX_DEPTH`], anonymous block boxes around inline
-//! runs among blocks (CSS 2.1 §9.2.1.1) with [`LayoutBox::inline_content`]
-//! set, list markers, and calling `table::fix_up` for the table structure.
-//! White-space-only text between blocks is kept (inline layout collapses
-//! it); deciding which text generates no box at all is C2's to tell C1.
+//! One pass over the DOM makes a box per rendered element and text node
+//! (`display: none` subtrees skipped, nothing deeper than
+//! [`MAX_BOX_DEPTH`]), a [`BoxKind::Replaced`] box for every `<img>`
+//! whatever its `display`, and list markers (`markers.rs`). A block-level
+//! box inside an inline box (`<span>a<div>b</div>c</span>`) is a child of
+//! the nearest block container instead, and the inline boxes around it are
+//! continued after it by new boxes for the same elements (CSS 2.1
+//! §9.2.1.1), so an inline's element can have several boxes. Then
+//! `table::fix_up` (C3) completes the table structure, and
+//! `anonymous.rs` wraps inline runs among blocks in anonymous blocks and
+//! sets [`LayoutBox::inline_content`]. That runs after the fix-up so that
+//! the anonymous cells it creates get their content wrapped too.
+//!
+//! White-space-only text is kept (inline layout collapses it; an anonymous
+//! block holding only collapsed white space has no line box, so its
+//! margins collapse through). Floats do not split an inline run: a float
+//! among text stays in the run, and inline layout places it.
 //!
 //! The walk is iterative: the DOM may be deeper than any stack.
-//!
-//! Until C1 lands this builds one box per element and text node, with no
-//! anonymous boxes, which is all the placeholder layout needs.
 
-use super::{BoxKind, BoxTree, LayoutBox};
+mod anonymous;
+mod markers;
+
+#[cfg(test)]
+mod tests;
+
+use super::{BoxId, BoxKind, BoxTree, LayoutBox};
 use crate::dom::{Document, Edge, NodeData, NodeId, known};
-use crate::limits::MAX_BOX_DEPTH;
-use crate::style::{Display, Styles};
+use crate::limits::{MAX_BOX_DEPTH, MAX_NODES};
+use crate::style::{ComputedStyle, Display, Float, StyleId, Styles};
 
 /// The box tree of `document`. Takes the styles mutably because anonymous
 /// boxes get styles of their own.
 pub fn build(document: &Document, styles: &mut Styles) -> BoxTree {
-    let mut tree = BoxTree::default();
-    let Some(html) = document.document_element() else {
-        return tree;
+    let mut builder = Builder {
+        document,
+        tree: BoxTree::default(),
+        open: Vec::new(),
+        continuations: 0,
+        counters: markers::Counters::default(),
     };
-    // The box of each open DOM node, `None` for a node that has none.
-    let mut open = Vec::new();
-    let mut walk = document.traverse(html);
-    while let Some(edge) = walk.next() {
-        let node = match edge {
-            Edge::Open(node) => node,
-            Edge::Close(_) => {
-                open.pop();
-                continue;
-            }
-        };
-        let kind = if open.len() < MAX_BOX_DEPTH {
-            kind_of(document, styles, node)
-        } else {
-            None
-        };
-        let made = kind.zip(styles.of(node)).map(|(kind, style)| {
-            let id = tree.push(LayoutBox::new(kind, Some(node), style));
-            match open.last().copied().flatten() {
-                Some(parent) => {
-                    tree.append(parent, id);
-                }
-                None => tree.set_root(id),
-            }
-            id
-        });
-        if made.is_none() {
-            walk.skip_subtree();
-        }
-        open.push(made);
+    if let Some(html) = document.document_element() {
+        builder.walk(html, styles);
     }
+    let mut tree = builder.tree;
     crate::layout::table::fix_up(&mut tree, styles);
+    anonymous::wrap_inline_runs(&mut tree, styles);
     tree.truncate_depth(MAX_BOX_DEPTH);
     tree
+}
+
+struct Builder<'d> {
+    document: &'d Document,
+    tree: BoxTree,
+    /// The open DOM nodes, outermost first.
+    open: Vec<Open>,
+    /// Continuation boxes made so far. A block inside `n` nested inlines
+    /// costs `n` of them, so a hostile page could make boxes grow as nodes
+    /// times depth; past [`MAX_NODES`] blocks stay inside their inline.
+    continuations: usize,
+    counters: markers::Counters,
+}
+
+/// An open DOM node.
+#[derive(Debug, Clone, Copy)]
+struct Open {
+    /// Its box, `None` if it has none.
+    id: Option<BoxId>,
+    /// A block cut its inline box: what goes into it next goes into a
+    /// continuation. The cut boxes are a run of `open` ending at the
+    /// innermost one.
+    cut: bool,
+}
+
+impl Builder<'_> {
+    fn walk(&mut self, html: NodeId, styles: &mut Styles) {
+        let mut walk = self.document.traverse(html);
+        while let Some(edge) = walk.next() {
+            let node = match edge {
+                Edge::Open(node) => node,
+                Edge::Close(node) => {
+                    self.open.pop();
+                    self.counters.close(node);
+                    continue;
+                }
+            };
+            let kind = if self.open.len() < MAX_BOX_DEPTH {
+                kind_of(self.document, styles, node)
+            } else {
+                None
+            };
+            let id = kind
+                .zip(styles.of(node))
+                .map(|(kind, style)| self.insert(kind, node, style, styles));
+            // Replaced elements and line breaks show none of their content.
+            if id.is_none() || matches!(kind, Some(BoxKind::Replaced | BoxKind::LineBreak)) {
+                walk.skip_subtree();
+            }
+            self.open.push(Open { id, cut: false });
+        }
+    }
+
+    /// Makes `node`'s box and puts it in the tree.
+    fn insert(
+        &mut self,
+        kind: BoxKind,
+        node: NodeId,
+        style: StyleId,
+        styles: &mut Styles,
+    ) -> BoxId {
+        let id = self.tree.push(LayoutBox::new(kind, Some(node), style));
+        let Some(parent) = self.open.len().checked_sub(1) else {
+            self.tree.set_root(id);
+            return id;
+        };
+        let computed = styles.get(style);
+        let container = is_block_level(kind, computed)
+            .then(|| self.block_container_around(parent))
+            .flatten();
+        let into = match container {
+            Some(container) => {
+                self.cut_inlines(container, parent);
+                container
+            }
+            None => {
+                self.continue_cut_inlines(parent);
+                parent
+            }
+        };
+        if let Some(into) = self.open.get(into).and_then(|o| o.id) {
+            self.tree.append(into, id);
+        }
+        if kind == BoxKind::Block && computed.display == Display::ListItem {
+            let marker = self
+                .counters
+                .marker(self.document, node, computed, &mut self.tree);
+            if let Some(text) = marker {
+                let marker_style = styles.anonymous(style, Display::Inline);
+                let marker =
+                    self.tree
+                        .push(LayoutBox::new(BoxKind::Marker(text), None, marker_style));
+                self.tree.append(id, marker);
+            }
+        }
+        id
+    }
+
+    fn is_inline(&self, index: usize) -> bool {
+        self.open
+            .get(index)
+            .and_then(|o| o.id)
+            .and_then(|id| self.tree.get(id))
+            .is_some_and(|b| b.kind == BoxKind::Inline)
+    }
+
+    /// When the box at `open[parent]` is inline, the index in `open` of the
+    /// block container a block-level child goes into instead.
+    fn block_container_around(&self, parent: usize) -> Option<usize> {
+        if !self.is_inline(parent) {
+            return None;
+        }
+        let container = (0..parent).rev().find(|&index| !self.is_inline(index))?;
+        let container_box = self
+            .open
+            .get(container)?
+            .id
+            .and_then(|id| self.tree.get(id))?;
+        let block_container = matches!(
+            container_box.kind,
+            BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
+        );
+        let affordable = self.continuations.saturating_add(parent - container) <= MAX_NODES;
+        (block_container && affordable).then_some(container)
+    }
+
+    /// Marks the inline boxes between `open[container]` and `open[parent]`
+    /// as cut by a block. If the innermost already is, they all are.
+    fn cut_inlines(&mut self, container: usize, parent: usize) {
+        if self.open.get(parent).is_some_and(|o| o.cut) {
+            return;
+        }
+        for open in self.open.get_mut(container + 1..=parent).unwrap_or(&mut []) {
+            open.cut = true;
+        }
+    }
+
+    /// If the box at `open[parent]` was cut, replaces it and the cut boxes
+    /// around it by continuations, so that what comes next follows the
+    /// block that cut them.
+    fn continue_cut_inlines(&mut self, parent: usize) {
+        if !self.open.get(parent).is_some_and(|o| o.cut) {
+            return;
+        }
+        let first = (0..=parent)
+            .rev()
+            .take_while(|&index| self.open.get(index).is_some_and(|o| o.cut))
+            .last()
+            .unwrap_or(parent);
+        for index in first..=parent {
+            let Some(cut) = self.open.get(index).and_then(|o| o.id) else {
+                continue;
+            };
+            let Some((node, style)) = self.tree.get(cut).map(|b| (b.node, b.style)) else {
+                continue;
+            };
+            let continuation = self.tree.push(LayoutBox::new(BoxKind::Inline, node, style));
+            let outer = index
+                .checked_sub(1)
+                .and_then(|i| self.open.get(i))
+                .and_then(|o| o.id);
+            if let Some(outer) = outer {
+                self.tree.append(outer, continuation);
+            }
+            if let Some(open) = self.open.get_mut(index) {
+                *open = Open {
+                    id: Some(continuation),
+                    cut: false,
+                };
+            }
+            self.continuations += 1;
+        }
+    }
+}
+
+/// Whether a box sits among blocks rather than on a line. Floats are
+/// neither: they stay where the DOM puts them.
+fn is_block_level(kind: BoxKind, style: &ComputedStyle) -> bool {
+    matches!(kind, BoxKind::Block | BoxKind::Table | BoxKind::Replaced)
+        && !style.display.is_inline_level()
+        && style.float == Float::None
 }
 
 /// The kind of box `node` generates, or `None` for no box.
@@ -70,8 +242,8 @@ fn kind_of(document: &Document, styles: &Styles, node: NodeId) -> Option<BoxKind
     };
     Some(match style.display {
         Display::None => return None,
-        Display::Inline if element.is_html(known::IMG) => BoxKind::Replaced,
-        Display::Inline if element.is_html(known::BR) => BoxKind::LineBreak,
+        _ if element.is_html(known::IMG) => BoxKind::Replaced,
+        _ if element.is_html(known::BR) => BoxKind::LineBreak,
         Display::Inline => BoxKind::Inline,
         Display::Block | Display::ListItem | Display::InlineBlock | Display::FlowRoot => {
             BoxKind::Block
@@ -86,53 +258,4 @@ fn kind_of(document: &Document, styles: &Styles, node: NodeId) -> Option<BoxKind
         Display::TableCell => BoxKind::TableCell,
         Display::TableCaption => BoxKind::TableCaption,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::css::MediaEnvironment;
-    use crate::dom::Namespace;
-    use crate::style::cascade;
-
-    const MEDIA: MediaEnvironment = MediaEnvironment {
-        width: 800.0,
-        height: 800.0,
-        color_scheme: crate::ColorScheme::Light,
-    };
-
-    #[test]
-    fn display_none_subtrees_get_no_boxes() {
-        let document = crate::html::parse("");
-        let mut styles = cascade(&document, &MEDIA);
-        let tree = build(&document, &mut styles);
-        let root = tree.root();
-        assert!(root.is_some());
-        let kids: Vec<_> = root.into_iter().flat_map(|r| tree.children(r)).collect();
-        assert_eq!(kids.len(), 1, "head has no box, body has one");
-        let body = kids.first().and_then(|&b| tree.get(b));
-        assert_eq!(body.and_then(|b| b.node), document.html_child(known::BODY));
-    }
-
-    #[test]
-    fn nesting_beyond_the_limit_gets_no_boxes() {
-        let mut document = crate::html::parse("");
-        let mut parent = document.html_child(known::BODY).unwrap_or(document.root());
-        for _ in 0..MAX_BOX_DEPTH * 2 {
-            let Some(div) = document.create_element(known::DIV, Namespace::Html, Vec::new()) else {
-                break;
-            };
-            document.append(parent, div);
-            parent = div;
-        }
-        let mut styles = cascade(&document, &MEDIA);
-        let tree = build(&document, &mut styles);
-        let mut depth = 0;
-        let mut next = tree.root();
-        while let Some(id) = next {
-            depth += 1;
-            next = tree.first_child(id);
-        }
-        assert_eq!(depth, MAX_BOX_DEPTH);
-    }
 }
