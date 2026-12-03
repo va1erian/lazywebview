@@ -9,8 +9,11 @@
 //!   of the template insertion modes;
 //! - NUL is dropped from text outside foreign content, even where the spec
 //!   would treat it as "anything else" in the modes before `<body>`;
-//! - an element deeper than [`MAX_DOM_DEPTH`] is attached beside its parent,
-//!   as Blink does.
+//! - an element that would be the [`MAX_DOM_DEPTH`]th or deeper open element
+//!   is inserted beside the deepest one and not opened. Blink opens it and
+//!   attaches it to its grandparent, which keeps the stack growing; every
+//!   scope scan of the stack is then as long as the page is deep, and a page
+//!   of 100,000 `<div>`s costs quadratic time.
 
 mod adoption;
 mod body;

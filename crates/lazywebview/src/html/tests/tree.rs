@@ -11,6 +11,14 @@ fn an_empty_document_has_html_head_and_body() {
 }
 
 #[test]
+fn newlines_are_normalized_and_a_byte_order_mark_is_dropped() {
+    assert_eq!(body("a\r\nb\rc\n\r\nd"), "\"a\nb\nc\n\nd\"");
+    assert_eq!(body("a&#13;b"), "\"a\rb\"");
+    assert_eq!(dump("\u{feff}<p>x"), "html{head{} body{p{\"x\"}}}");
+    assert_eq!(body("<pre>\r\nx</pre>"), "pre{\"x\"}");
+}
+
+#[test]
 fn html_head_and_body_are_implied() {
     assert_eq!(dump("<p>x"), "html{head{} body{p{\"x\"}}}");
     assert_eq!(dump("x"), "html{head{} body{\"x\"}}");

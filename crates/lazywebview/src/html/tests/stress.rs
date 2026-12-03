@@ -1,7 +1,7 @@
 //! Hostile input: nesting past every limit, enormous tags, input cut off at
 //! every offset, and seeded garbage. None may panic, hang or break the tree.
 
-use super::{assert_well_formed, dump};
+use super::{assert_well_formed, serialize};
 use crate::html::parse;
 use crate::limits::MAX_NODES;
 
@@ -33,7 +33,7 @@ fn nesting_far_past_the_depth_and_node_limits_stays_within_them() {
 fn the_node_limit_stops_the_parse_without_losing_what_came_before() {
     let document = parse(&format!("<p>first</p>{}", "<i>x".repeat(MAX_NODES)));
     assert_well_formed(&document);
-    assert!(dump("<p>first</p>").contains("first"));
+    assert!(serialize(&document).starts_with("html{head{} body{p{\"first\"}"));
     assert_eq!(document.len(), MAX_NODES);
 }
 
