@@ -6,9 +6,12 @@
 //!
 //! The fix-up cannot see the DOM, so it cannot tell white space from text:
 //! a white-space-only text box between two cells is wrapped in an anonymous
-//! cell like any other stray content, and the grid builder drops anonymous
-//! parts that hold only white space (`grid.rs`). Chrome never boxes such
-//! text in the first place (`Text::TextLayoutObjectIsNeeded`).
+//! cell like any other stray content (and text between two table parts
+//! outside a table joins their anonymous table), and the grid builder drops
+//! anonymous parts that hold only white space (`grid.rs`). Chrome never
+//! boxes such text in the first place (`Text::TextLayoutObjectIsNeeded`);
+//! the price is that real text between two orphan cells becomes a cell of
+//! their row instead of splitting them into two tables.
 
 use crate::layout::tree::{BoxId, BoxKind, BoxTree, LayoutBox};
 use crate::style::{Display, Styles};
@@ -167,10 +170,10 @@ fn wrap_runs(
             continue;
         }
         let mut last = first;
-        while let Some(after) = tree
-            .next_sibling(last)
-            .filter(|&id| !fits(tree, styles, id))
-        {
+        while let Some(after) = tree.next_sibling(last) {
+            if fits(tree, styles, after) && !bridges(tree, styles, after, fits, wrapper) {
+                break;
+            }
             last = after;
         }
         next = tree.next_sibling(last);
@@ -189,6 +192,25 @@ fn wrap_runs(
             _ => {}
         }
     }
+}
+
+/// Whether `text` sits between two table parts that would otherwise get a
+/// table each. White space there generates no box (§17.2.1, rule 1.3), but
+/// the fix-up cannot tell it from text, so it joins the run and the grid
+/// drops it if blank: `display: table-cell` divs on separate source lines
+/// share one row, as in Chrome.
+fn bridges(
+    tree: &BoxTree,
+    styles: &Styles,
+    text: BoxId,
+    fits: fn(&BoxTree, &Styles, BoxId) -> bool,
+    wrapper: Wrapper,
+) -> bool {
+    matches!(wrapper, Wrapper::Table | Wrapper::InlineTable)
+        && kind_of(tree, text) == Some(BoxKind::Text)
+        && tree
+            .next_sibling(text)
+            .is_some_and(|next| !fits(tree, styles, next))
 }
 
 /// Gives an anonymous cell the shape the builder gives every block

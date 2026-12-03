@@ -139,6 +139,31 @@ fn a_tall_table_shares_its_height() {
     assert_box(&r, percent_b, [11.0, 565.0, 20.0, 70.0]);
 }
 
+/// Without a table height a percentage row is auto: a rowspan's surplus
+/// splits evenly (probed).
+#[test]
+fn a_percentage_row_in_an_auto_table_is_auto() {
+    let mut page = Page::new();
+    let t = bordered(&mut page);
+    let tbody = page.element(t, known::TBODY, &[], group());
+    let half = row().with(|s| {
+        s.height = LengthAuto::Length(LengthPercentage {
+            px: 0.0,
+            percent: 50.0,
+        })
+    });
+    let first = page.element(tbody, known::TR, &[], half);
+    td(&mut page, first, cell(), "a");
+    let tall = [(known::ROWSPAN, "2")];
+    page.cell(first, &tall, cell().border(1.0), words("a\nb\nc\nd\ne\nf"));
+    let second = page.element(tbody, known::TR, &[], row());
+    td(&mut page, second, cell(), "b");
+    let r = page.render(&[(t, 8.0)]);
+    assert_box(&r, t, [8.0, 8.0, 48.0, 106.0]);
+    assert_box(&r, first, [11.0, 11.0, 42.0, 49.0]);
+    assert_box(&r, second, [11.0, 62.0, 42.0, 49.0]);
+}
+
 /// Baseline-aligned cells share their row's baseline, a rowspan cell its
 /// first row's; the table's baseline is its first row's.
 #[test]

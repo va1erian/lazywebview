@@ -88,6 +88,10 @@ struct Prepared {
     /// The cells whose content has a percentage height, which get the
     /// sanctioned second layout once their rows are sized.
     percent_content: Vec<bool>,
+    /// The cells with an absolute `height`.
+    fixed_cells: Vec<bool>,
+    /// Each row's own height, before its cells are seen.
+    rows: Vec<rows::Row>,
 }
 
 impl Prepared {
@@ -208,6 +212,12 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         .iter()
         .map(|c| has_percentage_heights(cx, c.id))
         .collect();
+    let fixed_cells = grid
+        .cells
+        .iter()
+        .map(|c| cell::has_fixed_height(cx, c.id))
+        .collect();
+    let rows = lay_out::row_specs(cx, &grid);
     Prepared {
         grid,
         collapse,
@@ -218,6 +228,8 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         grid_widths,
         caption_min,
         percent_content,
+        fixed_cells,
+        rows,
     }
 }
 

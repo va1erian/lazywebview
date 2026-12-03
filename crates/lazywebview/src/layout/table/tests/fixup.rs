@@ -64,6 +64,26 @@ fn orphan_cells_get_a_whole_table() {
     assert_eq!(shape(&page, span), "Inline[~InlineTable[~Group[Row]]]");
 }
 
+/// White space between orphan cells does not split their table; text
+/// before or after the cells stays outside it.
+#[test]
+fn white_space_between_orphan_cells_keeps_one_table() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, &[], block());
+    page.text(div, "\n");
+    let first = page.element(div, known::SPAN, &[], display(Display::TableCell));
+    page.text(div, "\n  ");
+    let second = page.element(div, known::SPAN, &[], display(Display::TableCell));
+    page.text(div, "\n");
+    let expected = "Block[Text,~Table[~Group[~Row[Cell,~Cell'[Text],Cell]]],Text]";
+    assert_eq!(shape(&page, div), expected);
+    page.content(Target::Node(first), words("c1"));
+    page.content(Target::Node(second), words("c2"));
+    let r = page.render_at(&[(Target::TableOf(first), Point { x: 8.0, y: 8.0 })], 784.0);
+    assert_box(&r, first, [8.0, 8.0, 32.0, 16.0]);
+    assert_box(&r, second, [40.0, 8.0, 32.0, 16.0]);
+}
+
 #[test]
 fn rows_get_a_group_and_captions_and_columns_stay() {
     let mut page = Page::new();

@@ -172,7 +172,12 @@ fn min_and_max_width_and_overflowing_centred_tables() {
     let wide = page.element(page.body, known::TABLE, &[], centred);
     let (_, tr) = page.group_and_row(wide);
     td(&mut page, tr, &[], "a");
-    let r = page.render(&[(min, 744.0), (max, 770.0), (wide, 812.0)]);
+    let right_fixed =
+        centred.with(|s| s.margin.right = LengthAuto::Length(LengthPercentage::px(10.0)));
+    let pushed = page.element(page.body, known::TABLE, &[], right_fixed);
+    let (_, tr) = page.group_and_row(pushed);
+    td(&mut page, tr, &[], "a");
+    let r = page.render(&[(min, 744.0), (max, 770.0), (wide, 812.0), (pushed, 838.0)]);
     assert_box(&r, min, [8.0, 744.0, 300.0, 26.0]);
     assert_box(&r, a, [11.0, 747.0, 294.0, 20.0]);
     assert_box(&r, max, [8.0, 770.0, 170.0, 42.0]);
@@ -180,4 +185,9 @@ fn min_and_max_width_and_overflowing_centred_tables() {
     assert_box(&r, wide, [8.0, 812.0, 900.0, 26.0]);
     let margin = r.edges.get(&wide).map(|e| (e.margin.left, e.margin.right));
     assert_eq!(margin, Some((0.0, -116.0)));
+    let margin = r
+        .edges
+        .get(&pushed)
+        .map(|e| (e.margin.left, e.margin.right));
+    assert_eq!(margin, Some((0.0, 10.0)));
 }

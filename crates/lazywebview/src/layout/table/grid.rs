@@ -130,8 +130,9 @@ impl Grid {
             let (column_span, row_span) = spans(document, boxes, cell, group_end - r);
             let end = x + column_span;
             if end > max_columns {
-                // Past the slot budget: hostile input; the cell gets no box.
-                continue;
+                // Past the slot budget: hostile input. The cell gets no box,
+                // and nothing after it in the row fits either.
+                break;
             }
             if busy.len() < end {
                 busy.resize(end, 0);

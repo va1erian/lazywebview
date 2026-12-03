@@ -3,6 +3,7 @@
 //! the fragments (`place.rs`).
 
 use super::cell::{self, LaidCell};
+use super::grid::Grid;
 use super::place::{self, Placement};
 use super::rows::{self, Constraints, Row};
 use super::width;
@@ -49,15 +50,15 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     } else {
         table.spacing[1]
     };
-    let mut rows = row_specs(cx, table);
-    let fixed_cells: Vec<bool> = table
-        .grid
-        .cells
-        .iter()
-        .map(|c| cell::has_fixed_height(cx, c.id))
-        .collect();
+    let mut rows = table.rows.clone();
+    if specified.is_none() {
+        // A percentage of an auto height does not apply: the row is auto.
+        for row in &mut rows {
+            row.percent = None;
+        }
+    }
     let constraints = Constraints {
-        fixed_cells: &fixed_cells,
+        fixed_cells: &table.fixed_cells,
         spacing,
         target: specified.map(|h| h - vertical - spacing * (row_count + 1) as f32),
         // Probed: with two rows, `height=150` and 1 px borders, a 50% row
@@ -218,10 +219,8 @@ fn specified_height(style: &ComputedStyle, space: &Space, vertical: f32) -> Opti
 }
 
 /// Each row's own `height`: fixed when absolute, a percentage otherwise.
-fn row_specs(cx: &LayoutContext<'_>, table: &Prepared) -> Vec<Row> {
-    table
-        .grid
-        .rows
+pub(super) fn row_specs(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<Row> {
+    grid.rows
         .iter()
         .map(|&row| match table_style(cx, row).height {
             LengthAuto::Length(h) if h.is_absolute() => Row::new(h.px, true, None),

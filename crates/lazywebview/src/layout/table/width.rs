@@ -40,7 +40,18 @@ pub fn resolve(
     let right = length(style.margin.right);
     let fixed_margins = left.unwrap_or(0.0) + right.unwrap_or(0.0);
     let mut width = match (space.sizing, length(style.width)) {
-        (Sizing::Exact(width), _) => width,
+        // The parent decided, its own width and limits aside (context.rs).
+        (Sizing::Exact(width), _) => {
+            return Horizontal {
+                width,
+                margin: Edges {
+                    top: length(style.margin.top).unwrap_or(0.0),
+                    right: right.unwrap_or(0.0),
+                    bottom: length(style.margin.bottom).unwrap_or(0.0),
+                    left: left.unwrap_or(0.0),
+                },
+            };
+        }
         (_, Some(width)) => border_box(width),
         (_, None) => {
             let available = space.available_width - fixed_margins;
@@ -79,6 +90,8 @@ fn auto_margins(left: Option<f32>, right: Option<f32>, room: f32) -> (f32, f32) 
     let free = room - left.unwrap_or(0.0) - right.unwrap_or(0.0);
     match (left, right) {
         (Some(left), Some(right)) => (left, right),
+        // Probed: with `margin-right: 10px` Chrome keeps the 10 px, not
+        // the over-constrained value.
         (None, right) if free < 0.0 => (0.0, right.unwrap_or(free)),
         (None, None) => (free / 2.0, free / 2.0),
         (None, Some(right)) => (free, right),
