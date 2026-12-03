@@ -7,7 +7,9 @@
     view  NAME [--y Y] [--h H]          reference | lazywebview | difference PNG
     score [names] [--check | --update]  the scoreboard, and its ratchet
     size                    the engine's bytes in a release binary vs. budget
-    bench [names]           parse/style/layout/paint time per fixture vs. budget
+    bench [names]           render time per fixture (best, median) vs. budget; slowest five;
+                            writes target/lw-out/bench.json
+    list  [names] [--mode M]   recorded scores per fixture, worst first
 
 `names` are fixture names or prefixes (`m07`, `table-`); none means all.
 See AGENTS.md for how these fit together.
@@ -28,7 +30,7 @@ import reference  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["extract", "ref", "run", "diff", "view", "score", "size", "bench"])
+    parser.add_argument("command", choices=["extract", "ref", "run", "diff", "view", "score", "size", "bench", "list"])
     parser.add_argument("names", nargs="*")
     parser.add_argument("--width", type=int, default=paths.WIDTHS[0])
     parser.add_argument("--widths", type=lambda s: tuple(int(w) for w in s.split(",")), default=paths.WIDTHS)
@@ -55,6 +57,8 @@ def main():
         engine.run_all([fixture], (args.width,), (args.mode,))
         compare.report(fixture, args.width, args.mode, args.limit)
     elif args.command == "view":
+        if len(args.names) != 1:
+            raise SystemExit("view takes exactly one fixture name")
         fixture = paths.fixtures(args.names)[0]
         print(compare.view(fixture, args.width, args.mode, args.y, args.h))
     elif args.command == "score":
@@ -63,6 +67,8 @@ def main():
         sys.exit(compare.scoreboard(chosen, args.widths, args.modes, args.check, args.update))
     elif args.command == "size":
         sys.exit(engine.size())
+    elif args.command == "list":
+        compare.listing(paths.fixtures(args.names), args.widths, args.mode)
     elif args.command == "bench":
         sys.exit(engine.bench(paths.fixtures(args.names)))
 

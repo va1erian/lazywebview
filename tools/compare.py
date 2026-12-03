@@ -256,6 +256,29 @@ def scoreboard(fixtures, widths, modes, check, update):
     return 0
 
 
+def listing(fixtures, widths, mode):
+    """The recorded scores of each fixture in `mode`, its worst width per
+    layer, the fixtures with the lowest score first: where to work next."""
+    recorded = load(SCOREBOARD) or {}
+    layers = (*LAYERS, "pixel")
+    rows = []
+    for name, _, ref_dir in fixtures:
+        stems = [variant(name, width, mode) for width in widths]
+        per_layer = {
+            layer: min(recorded[s][layer] for s in stems if layer in recorded.get(s, {}))
+            for layer in layers
+            if any(layer in recorded.get(s, {}) for s in stems)
+        }
+        rows.append((min(per_layer.values(), default=-1.0), name, per_layer, (ref_dir / f"{stems[0]}.json").exists()))
+    print(f"{'fixture':32} " + " ".join(f"{layer:>7}" for layer in layers) + "  worst layer")
+    for worst, name, per_layer, has_reference in sorted(rows):
+        if not per_layer:
+            print(f"{name:32} " + ("not on the scoreboard (lw.py score --update)" if has_reference else "no reference (lw.py ref)"))
+            continue
+        cells = [f"{per_layer[layer]:7.3f}" if layer in per_layer else "      -" for layer in layers]
+        print(f"{name:32} " + " ".join(cells) + f"  {min(per_layer, key=per_layer.get)}")
+
+
 def view(fixture, width, mode, top, height):
     """Writes reference | lazywebview | difference for one band of the page
     and returns the PNG's path, small enough to look at."""

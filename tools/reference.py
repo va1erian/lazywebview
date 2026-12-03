@@ -155,6 +155,11 @@ def capture(name, path, ref_dir, width, mode, firefox=False):
 
 
 def capture_all(fixtures, widths, modes, firefox=False):
+    if "fixed" in modes and not FONT.exists():
+        raise SystemExit(
+            f"{FONT} is missing (it is generated, not committed): "
+            "python -I tools/makefont.py path/to/Ahem.ttf  (Ahem is in web-platform-tests, fonts/Ahem.ttf)"
+        )
     jobs = [(n, p, d, w, m) for n, p, d in fixtures for w in widths for m in modes]
     for _, _, ref_dir in fixtures:
         ref_dir.mkdir(parents=True, exist_ok=True)
