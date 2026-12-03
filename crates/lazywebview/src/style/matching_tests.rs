@@ -172,6 +172,17 @@ fn links_negation_and_dynamic_states() {
     assert!(page.matches("div :where(p) a", page.link));
     assert!(!page.matches("p:is(.nope)", page.first));
     assert!(page.matches("a:not(:hover)", page.link));
+    for unsupported in [
+        "div:not(:has(img))",
+        "p:not(:lang(fr))",
+        "p:not(::before)",
+        "p:not(.x, :nth-child(1 of .y))",
+        "div:not(:not(:has(a)))",
+    ] {
+        assert!(!page.matches(unsupported, page.div), "{unsupported}");
+        assert!(!page.matches(unsupported, page.first), "{unsupported}");
+    }
+    assert!(page.matches("p:is(:has(a), .first)", page.first));
 }
 
 #[test]

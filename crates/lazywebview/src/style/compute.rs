@@ -10,7 +10,7 @@ use crate::limits::clamp_px;
 
 use super::font::{self, Families, SizeContext};
 use super::keywords::*;
-use super::values::{Backgrounds, computed_value, resolve, side_mut};
+use super::values::{Backgrounds, computed_value, resolve, side_mut, side_of};
 use super::winners::{Specified, Winners};
 use super::{ComputedStyle, Styles, convert, inherit};
 
@@ -104,9 +104,15 @@ pub fn compute(
             apply(property, winners.get(property), &mut style, context, tables);
         }
     }
-    // The initial border colour is `currentcolor`: the element's own colour.
+    // `currentcolor` is the element's own colour, inherited or not.
     for (side, property) in BORDER_COLORS.into_iter().enumerate() {
-        if matches!(winners.get(property), Specified::None | Specified::Initial) {
+        let current = match winners.get(property) {
+            Specified::None | Specified::Initial => true,
+            Specified::Inherit => side_of(&parent.border_current_color, side),
+            Specified::Value(value, _) => matches!(value, Value::Keyword(K::Currentcolor)),
+        };
+        *side_mut(&mut style.border_current_color, side) = current;
+        if current {
             *side_mut(&mut style.border_color, side) = style.inherited.color;
         }
     }
@@ -146,12 +152,7 @@ fn border_width(
     style: &ComputedStyle,
     context: &Context<'_>,
 ) -> f32 {
-    let line = match side {
-        0 => style.border_style.top,
-        1 => style.border_style.right,
-        2 => style.border_style.bottom,
-        _ => style.border_style.left,
-    };
+    let line = side_of(&style.border_style, side);
     if matches!(line, LineStyle::None | LineStyle::Hidden) {
         return 0.0;
     }

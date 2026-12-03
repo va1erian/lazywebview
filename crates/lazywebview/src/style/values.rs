@@ -31,9 +31,16 @@ pub fn resolve(
     context: &Context<'_>,
 ) -> LengthPercentage {
     let [width, height] = context.size.viewport;
+    // The root's own font size is known by now; only its `font-size` (in
+    // `font::size`) resolves `rem` against the initial one.
+    let root_font_size = if context.is_root {
+        style.inherited.font_size
+    } else {
+        context.size.root_font_size
+    };
     let px = length.px
         + length.em * style.inherited.font_size
-        + length.rem * context.size.root_font_size
+        + length.rem * root_font_size
         + length.vw * width / 100.0
         + length.vh * height / 100.0;
     LengthPercentage {
@@ -49,6 +56,16 @@ fn color(value: &Value, style: &ComputedStyle, context: &Context<'_>) -> Option<
         Value::Keyword(K::WebkitLink) => Some(context.colors.link),
         Value::Keyword(K::InternalQuirkInherit) => Some(context.colors.text),
         _ => None,
+    }
+}
+
+/// One side of `edges`, 0 (top) to 3 (left).
+pub fn side_of<T: Copy>(edges: &Edges<T>, side: usize) -> T {
+    match side {
+        0 => edges.top,
+        1 => edges.right,
+        2 => edges.bottom,
+        _ => edges.left,
     }
 }
 

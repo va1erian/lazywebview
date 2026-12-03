@@ -244,6 +244,28 @@ fn background_shorthand() {
 }
 
 #[test]
+fn the_topmost_drawn_layer_is_kept() {
+    let url = |css: &str, property| match value_of(css, property) {
+        Some(Value::Url(range)) => Some(range.of(css).to_owned()),
+        _ => None,
+    };
+    let css = "background: none, url(b.png) no-repeat #fff";
+    assert_eq!(url(css, P::BackgroundImage).as_deref(), Some("b.png"));
+    assert_eq!(
+        value_of(css, P::BackgroundRepeat),
+        Some(keyword(K::NoRepeat))
+    );
+    let css = "background: url(a.png), url(b.png)";
+    assert_eq!(url(css, P::BackgroundImage).as_deref(), Some("a.png"));
+    let css = "background-image: radial-gradient(red, blue), url(c.png)";
+    assert_eq!(url(css, P::BackgroundImage).as_deref(), Some("c.png"));
+    assert_eq!(
+        value_of("background-image: none, none", P::BackgroundImage),
+        Some(keyword(K::None))
+    );
+}
+
+#[test]
 fn list_style_and_text_decoration() {
     assert_eq!(
         value_of("list-style: none", P::ListStyleType),

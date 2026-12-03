@@ -460,3 +460,18 @@ fn color_initial_is_the_schemes_text_colour() {
     let span = dom.add(p, "span", &[]);
     assert_eq!(dom.style(span).inherited.color, rgb(255, 255, 255));
 }
+
+#[test]
+fn root_rem_and_inherited_currentcolor() {
+    let mut dom = TestDom::new();
+    dom.sheet(
+        "html { font-size: 10px; padding-left: 2rem }          table { color: black; border: 1px solid } td { border-color: inherit; color: white }",
+    );
+    let table = dom.add(dom.body, "table", &[]);
+    let cell = dom.add(table, "td", &[]);
+    let styles = dom.cascade(800.0);
+    let html = dom.document.document_element().unwrap_or(dom.body);
+    assert_eq!(style_of(&styles, html).padding.left.px, 20.0);
+    let cell = style_of(&styles, cell);
+    assert_eq!(cell.border_color.top, rgb(255, 255, 255), "its own colour");
+}

@@ -2,8 +2,10 @@
 //!
 //! As in a browser, one invalid selector invalidates its whole list, and
 //! so the rule; an unknown pseudo-class is invalid, while a known one that
-//! can never match statically (`:hover`) or a pseudo-element is
-//! [`Simple::Never`]. `:is()` and `:where()` forgive invalid arguments.
+//! can never match statically (`:hover`) is [`Simple::Never`], and a
+//! pseudo-element or a pseudo-class the engine cannot evaluate (`:has()`)
+//! is [`Simple::Unsupported`]. `:is()` and `:where()` forgive invalid
+//! arguments.
 //!
 //! Hostile input is bounded twice: `cssparser`'s nesting limit stops
 //! recursion through `:not(:not(…))`, and every component, nested ones
@@ -200,7 +202,7 @@ fn pseudo(
             if after_element {
                 return invalid();
             }
-            Ok((Some(Simple::Never), element, true))
+            Ok((Some(Simple::Unsupported), element, true))
         }
         Token::Ident(name) => {
             let mut buffer = [0; 40];
@@ -209,7 +211,7 @@ fn pseudo(
                 if after_element {
                     return invalid();
                 }
-                return Ok((Some(Simple::Never), element, true));
+                return Ok((Some(Simple::Unsupported), element, true));
             }
             let simple = pseudo_class(name).map_or_else(invalid, Ok)?;
             Ok((simple, class, false))
@@ -345,7 +347,7 @@ fn functional(
             // `:nth-child(an+b of S)`: valid, not supported.
             input.expect_ident_matching("of")?;
             while input.next().is_ok() {}
-            Simple::Never
+            Simple::Unsupported
         };
         Ok((simple, Specificity::new(0, 1, 0)))
     };
@@ -353,6 +355,9 @@ fn functional(
         "not" => {
             let list = input.parse_comma_separated(|i| complex(i, inner, budget))?;
             let weight = max_specificity(&list);
+            if list.iter().any(Selector::is_unsupported) {
+                return Ok((Simple::Unsupported, weight));
+            }
             Ok((Simple::Not(list.into()), weight))
         }
         "is" | "matches" | "-webkit-any" | "where" => {
@@ -370,7 +375,7 @@ fn functional(
         "nth-last-of-type" => nth(true, true, input),
         "has" | "lang" | "dir" | "host" | "host-context" | "state" => {
             while input.next().is_ok() {}
-            Ok((Simple::Never, Specificity::new(0, 1, 0)))
+            Ok((Simple::Unsupported, Specificity::new(0, 1, 0)))
         }
         _ => invalid(),
     }

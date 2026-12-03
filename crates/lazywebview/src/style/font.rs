@@ -25,7 +25,11 @@ const MONOSPACE_SCALE: f32 = 13.0 / 16.0;
 
 /// The `font-family` lists of one document, interned.
 pub struct Families {
+    /// By normalised list.
     ids: HashMap<Box<str>, FontFamilyId>,
+    /// By the text as written, so a list repeated in every `style=` of a
+    /// mail is normalised once.
+    texts: HashMap<Box<str>, (FontFamilyId, bool)>,
     buffer: String,
 }
 
@@ -39,6 +43,7 @@ impl Families {
             .collect();
         Families {
             ids,
+            texts: HashMap::new(),
             buffer: String::new(),
         }
     }
@@ -47,16 +52,23 @@ impl Families {
     /// exactly `monospace`. `None` for a list that does not parse, which
     /// the parser has already ruled out.
     pub fn intern(&mut self, styles: &mut Styles, text: &str) -> Option<(FontFamilyId, bool)> {
+        if let Some(&known) = self.texts.get(text) {
+            return Some(known);
+        }
         let mut input = cssparser::Parser::new(text);
         normalize_font_family(&mut input, &mut self.buffer).ok()?;
         let monospace = self.buffer == "monospace";
-        if let Some(&id) = self.ids.get(self.buffer.as_str()) {
-            return Some((id, monospace));
-        }
-        let id = FontFamilyId(u32::try_from(styles.families.len()).ok()?);
-        let name: Box<str> = self.buffer.as_str().into();
-        styles.families.push(name.clone());
-        self.ids.insert(name, id);
+        let id = match self.ids.get(self.buffer.as_str()) {
+            Some(&id) => id,
+            None => {
+                let id = FontFamilyId(u32::try_from(styles.families.len()).ok()?);
+                let name: Box<str> = self.buffer.as_str().into();
+                styles.families.push(name.clone());
+                self.ids.insert(name, id);
+                id
+            }
+        };
+        self.texts.insert(text.into(), (id, monospace));
         Some((id, monospace))
     }
 }

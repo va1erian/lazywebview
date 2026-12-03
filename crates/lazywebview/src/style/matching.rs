@@ -183,7 +183,7 @@ impl<'d> Matcher<'d> {
             }
             Simple::Not(list) => !self.any(list, node),
             Simple::Is(list) => self.any(list, node),
-            Simple::Never => false,
+            Simple::Never | Simple::Unsupported => false,
         }
     }
 

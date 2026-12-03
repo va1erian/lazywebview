@@ -6,8 +6,11 @@
 //! Pseudo-classes the engine never matches in a static render (`:hover`,
 //! `:focus`, `:visited`) and pseudo-elements (no generated content yet)
 //! parse to [`Simple::Never`] rather than failing the whole rule, which
-//! keeps the rest of a selector list working as in a browser. The parser
-//! is in `selector_parse.rs`, matching in `style/matching.rs`.
+//! keeps the rest of a selector list working as in a browser. Valid
+//! selectors the engine cannot evaluate (`:has()`, `:lang()`) parse to
+//! [`Simple::Unsupported`], which never matches either but, unlike `Never`,
+//! does not turn `:not(…)` into a match. The parser is in
+//! `selector_parse.rs`, matching in `style/matching.rs`.
 
 /// `(ids, classes/attributes/pseudo-classes, types)`, packed so that
 /// comparing two is comparing two integers. Each count saturates at 1023.
@@ -143,6 +146,19 @@ pub enum Simple {
     /// A pseudo-class or pseudo-element no element matches in a static
     /// render.
     Never,
+    /// A selector the engine cannot evaluate. It matches nothing, and a
+    /// `:not(…)` holding it matches nothing either.
+    Unsupported,
+}
+
+impl Selector {
+    /// Whether the selector holds a simple selector the engine cannot
+    /// evaluate, outside a forgiving `:is(…)`.
+    pub fn is_unsupported(&self) -> bool {
+        self.components
+            .iter()
+            .any(|component| matches!(component, Component::Simple(Simple::Unsupported)))
+    }
 }
 
 /// One component of a complex selector, rightmost first.

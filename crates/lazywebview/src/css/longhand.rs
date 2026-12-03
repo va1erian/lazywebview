@@ -302,18 +302,19 @@ fn pair(input: &mut Parser<'_>, rules: LengthRules) -> PResult<Value> {
     ]))
 }
 
-/// The first layer's image; the others are validated and dropped (paint
-/// draws one layer).
+/// The topmost layer's image that draws something; the others are
+/// validated and dropped (paint draws one layer).
 fn background_image(input: &mut Parser<'_>, context: Context<'_>) -> PResult<Value> {
-    let mut first = None;
+    let mut top = Value::Keyword(K::None);
     loop {
         let image = parse_image(input, context)?;
-        first.get_or_insert(image);
+        if top == Value::Keyword(K::None) {
+            top = image;
+        }
         if input.try_parse(|i| i.expect_comma()).is_err() {
-            break;
+            return Ok(top);
         }
     }
-    first.map_or_else(invalid, Ok)
 }
 
 /// `background-position-x` or `-y`: an edge keyword, a length, or an edge

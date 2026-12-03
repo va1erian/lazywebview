@@ -88,7 +88,7 @@ impl<'s> RuleIndex<'s> {
                 Simple::Id(name) => id = Some(&**name),
                 Simple::Class(name) => class = class.or(Some(&**name)),
                 Simple::Type(name) => tag = Some(&**name),
-                Simple::Never => return,
+                Simple::Never | Simple::Unsupported => return,
                 _ => {}
             }
         }

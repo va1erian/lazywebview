@@ -3,7 +3,8 @@
 //! Each comma-separated layer may name an image, a position with an
 //! optional `/ size`, a repeat, an attachment and boxes, in any order; only
 //! the last layer may name a colour. Paint draws one image layer, so the
-//! first layer's image settings and the last layer's colour are kept.
+//! settings of the topmost layer with an image (or else the first layer)
+//! and the last layer's colour are kept.
 
 use cssparser::Parser;
 
@@ -30,7 +31,7 @@ pub fn background(
     context: Context<'_>,
     emit: &mut dyn FnMut(P, Value),
 ) -> PResult<()> {
-    let mut first: Option<Layer> = None;
+    let mut top: Option<Layer> = None;
     let mut last = loop {
         let layer = layer(input, context)?;
         if input.try_parse(|i| i.expect_comma()).is_err() {
@@ -39,10 +40,15 @@ pub fn background(
         if layer.color.is_some() {
             return invalid();
         }
-        first.get_or_insert(layer);
+        if top.as_ref().is_none_or(|top| !top.draws()) {
+            top = Some(layer);
+        }
     };
     let color = last.color.take();
-    let top = first.unwrap_or(last);
+    let top = match top {
+        Some(top) if top.draws() || !last.draws() => top,
+        _ => last,
+    };
     let (x, y) = top.position.unwrap_or_default();
     emit(
         P::BackgroundColor,
@@ -64,6 +70,15 @@ pub fn background(
         top.repeat.unwrap_or(Value::Keyword(Keyword::Repeat)),
     );
     Ok(())
+}
+
+impl Layer {
+    /// Whether the layer names an image other than `none`.
+    fn draws(&self) -> bool {
+        self.image
+            .as_ref()
+            .is_some_and(|image| *image != Value::Keyword(Keyword::None))
+    }
 }
 
 /// One layer: its components in any order, each at most once.

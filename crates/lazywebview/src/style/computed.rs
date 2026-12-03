@@ -172,6 +172,9 @@ pub struct ComputedStyle {
     pub border_style: Edges<LineStyle>,
     /// `currentcolor` already resolved.
     pub border_color: Edges<Color>,
+    /// Which sides' colour is `currentcolor`: a child inheriting it
+    /// resolves it against its own `color`.
+    pub border_current_color: Edges<bool>,
     /// Horizontal and vertical radius per corner: top-left, top-right,
     /// bottom-right, bottom-left.
     pub border_radius: [[LengthPercentage; 2]; 4],
@@ -254,6 +257,7 @@ impl ComputedStyle {
         border_width: edges(0.0),
         border_style: edges(LineStyle::None),
         border_color: edges(BLACK),
+        border_current_color: edges(true),
         border_radius: [[LengthPercentage::ZERO; 2]; 4],
         vertical_align: VerticalAlign::Baseline,
         table_layout: TableLayout::Auto,
