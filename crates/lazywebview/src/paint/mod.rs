@@ -1,75 +1,109 @@
 //! Paint (PLAN.md, track D): from the fragment tree to a [`DisplayList`].
 //!
-//! The contract is [`paint`]. Track D owns everything in this directory:
-//! painting order (CSS 2.1 appendix E without z-index), backgrounds
-//! (colour, images as [`Item::Tiles`](crate::Item::Tiles), gradients),
-//! borders with radii, text items from text fragments (font, size, colour,
-//! letter and word spacing, the fragment's `justify`), text decorations as
-//! rects, clips only where the page needs one (`overflow: hidden`, rounded
-//! images), `opacity` multiplied down the tree and folded into each alpha,
-//! `visibility: hidden`.
+//! The contract is [`paint`]. Track D owns everything in this directory.
 //!
-//! Where the non-drawing parts of the list come from:
+//! - [`scene`] flattens the fragment tree once, in document order, with what
+//!   is inherited down it: opacity, text decorations, the enclosing link, and
+//!   whether a box needs its clip.
+//! - [`context`] paints in the order of CSS 2.1 appendix E without `z-index`:
+//!   block backgrounds, floats, then inline content, each float, inline-block
+//!   and clipped box painted whole. [`own`] paints one box's decoration
+//!   ([`background`], [`border`], and for tables [`table`]'s layers), [`text`]
+//!   text and its decorations, [`image`] an `<img>`; [`canvas`] the page's
+//!   background first.
+//! - [`order`] then registers, in document order, what a list carries besides
+//!   drawing: one [`Link`](crate::Link) per box fragment of an `a[href]` (one
+//!   per line for an inline link, and one for each image or block inside it),
+//!   and each text item in the reading order with the separator the line,
+//!   block, row and cell boundaries before it call for.
+//! - Images (`<img src>` and `background-image` URLs) are listed through
+//!   [`DisplayListBuilder::image`](crate::DisplayListBuilder::image), with
+//!   `affects_layout` from [`FragmentTree::depends_on_image`] for an `<img>`.
+//!   A background's is true only when its tile size follows the image's
+//!   natural size: the list then depends on it, and the host must render again
+//!   when it arrives, not just repaint.
 //!
-//! - **Links**: one [`Link`](crate::Link) per box fragment of an `a[href]`
-//!   element (one per line for an inline link), with the `href` read from
-//!   the DOM; a fragment inside a link but not itself an `<a>` is covered by
-//!   its ancestor's rectangles.
-//! - **Images**: every `<img src>` with a fragment and every
-//!   `background-image` URL, through
-//!   [`DisplayListBuilder::image`](crate::DisplayListBuilder::image), marked
-//!   `affects_layout` when [`FragmentTree::depends_on_image`] says so.
-//! - **Reading order**: each text item is also added with
-//!   [`DisplayListBuilder::text_run`](crate::DisplayListBuilder::text_run)
-//!   in fragment-tree order, which is document order; the separator comes
-//!   from the line (`forced_break`), block, row and cell boundaries crossed
-//!   since the previous run.
-//! - **The band index**: built by [`DisplayListBuilder::build`], once per
-//!   layout.
+//! Every item goes through [`painter::Painter::push`], which makes it finite,
+//! non-negative and drops it if it would draw nothing. Clips are emitted only
+//! for a box with `overflow` that clips and whose content shows outside its
+//! padding box, or whose corners are rounded, so a page costs a few clips,
+//! not one per box.
 //!
-//! Until track D lands, the list has the page's size and its images, and
-//! draws nothing.
+//! What layout hands paint, and what is missing from the frozen interfaces,
+//! is in the pull request that added this module (natural image sizes above
+//! all: see [`Resources`]).
+
+mod background;
+mod border;
+mod canvas;
+mod context;
+mod geometry;
+mod gradient;
+mod image;
+mod order;
+mod own;
+mod painter;
+mod scene;
+mod table;
+mod text;
+
+// Snapshots read the list through `dump`'s text form, so they build with the
+// feature that `cargo test --workspace` turns on.
+#[cfg(all(test, feature = "dump"))]
+mod tests;
+
+pub(crate) use painter::Resources;
 
 use crate::display_list::{DisplayList, DisplayListBuilder};
-use crate::dom::{Document, known};
+use crate::dom::Document;
 use crate::geom::Size;
-use crate::layout::{FragmentKind, FragmentTree, Visit};
-use crate::style::Styles;
+use crate::layout::FragmentTree;
+use crate::style::{BackgroundId, BackgroundImage, Styles};
+use painter::Painter;
+use scene::Scene;
 
 /// The display list of a laid-out page in a viewport of `viewport` px.
+///
+/// Natural image sizes are not available here (layout asked the host for
+/// them, and nothing carries them to paint), so a background or `object-fit`
+/// that depends on one is not drawn; [`paint_with`] is the entry that takes
+/// them.
 pub fn paint(
     document: &Document,
     styles: &Styles,
     fragments: &FragmentTree,
     viewport: Size,
 ) -> DisplayList {
-    let _ = styles;
-    let mut list = DisplayListBuilder::new(fragments.page_size(viewport));
-    add_images(document, fragments, &mut list);
-    list.build()
+    let mut resources = StyleResources(styles);
+    paint_with(document, styles, fragments, &mut resources, viewport)
 }
 
-/// Lists every `<img>` that was laid out, so a host knows what to fetch.
-fn add_images(document: &Document, fragments: &FragmentTree, list: &mut DisplayListBuilder) {
-    for visit in fragments.walk() {
-        let Visit::Enter(id, _) = visit else {
-            continue;
-        };
-        let Some(fragment) = fragments.get(id) else {
-            continue;
-        };
-        let Some(node) = fragment.node else {
-            continue;
-        };
-        if !matches!(fragment.kind, FragmentKind::Box { .. }) {
-            continue;
-        }
-        let src = document
-            .element(node)
-            .filter(|element| element.is_html(known::IMG))
-            .and_then(|element| element.attribute(known::SRC));
-        if let Some(src) = src {
-            list.image(src, fragments.depends_on_image(node));
-        }
+/// [`paint`] with a say in where background images and natural image sizes
+/// come from.
+pub(crate) fn paint_with(
+    document: &Document,
+    styles: &Styles,
+    fragments: &FragmentTree,
+    resources: &mut dyn Resources,
+    viewport: Size,
+) -> DisplayList {
+    let page = fragments.page_size(viewport);
+    let scene = Scene::new(document, styles, fragments, page, viewport);
+    let mut painter = Painter::new(&scene, resources, DisplayListBuilder::new(page));
+    context::paint_page(&mut painter);
+    order::register(&mut painter);
+    painter.list.build()
+}
+
+/// The styles' own background table, and no natural sizes.
+struct StyleResources<'a>(&'a Styles);
+
+impl Resources for StyleResources<'_> {
+    fn background(&self, id: BackgroundId) -> Option<&BackgroundImage> {
+        self.0.background(id)
+    }
+
+    fn natural_size(&mut self, _url: &str) -> Option<Size> {
+        None
     }
 }
