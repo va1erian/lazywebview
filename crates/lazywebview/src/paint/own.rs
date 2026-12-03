@@ -25,9 +25,14 @@ pub(super) fn is_table_part(display: Display) -> bool {
 }
 
 /// Paints node `index`'s own decoration, unless it is a table part (its
-/// table does that). A table paints its parts' decoration right after its
-/// own.
+/// table does that), then a table's parts.
 pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
+    paint_self(painter, index);
+    paint_parts(painter, index);
+}
+
+/// The node's own background and border only.
+pub(super) fn paint_self(painter: &mut Painter<'_>, index: usize) {
     let Some(node) = painter.scene.node(index) else {
         return;
     };
@@ -35,7 +40,16 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
         return;
     }
     decorate(painter, index);
-    if matches!(node.style.display, Display::Table | Display::InlineTable) {
+}
+
+/// A table's parts, in layers over its own decoration. Split from
+/// [`paint`] so that a clipping table can draw them inside its clip.
+pub(super) fn paint_parts(painter: &mut Painter<'_>, index: usize) {
+    let is_table = painter
+        .scene
+        .node(index)
+        .is_some_and(|node| matches!(node.style.display, Display::Table | Display::InlineTable));
+    if is_table {
         table::paint_layers(painter, index);
     }
 }

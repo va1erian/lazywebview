@@ -274,12 +274,6 @@ fn enter<'a>(
     } else {
         (opacity, decoration, link)
     };
-    let rect = Rect {
-        x: origin.x,
-        y: origin.y,
-        width: fragment.size.width,
-        height: fragment.size.height,
-    };
     Node {
         id,
         fragment,
@@ -291,7 +285,7 @@ fn enter<'a>(
         opacity,
         decoration,
         link,
-        extent: Extent::of(rect),
+        extent: Extent(None),
     }
 }
 
@@ -353,10 +347,11 @@ fn collect<'a>(
                 leave(node, index, next);
                 // A clipping box shows only its own rectangle to the boxes
                 // around it: what overflows it is cut off.
+                let own = Extent::of(node.border_rect());
                 let shown = if clips_overflow(node.style) {
-                    Extent::of(node.border_rect())
+                    own
                 } else {
-                    node.extent
+                    own.union(node.extent)
                 };
                 let parent = open.last().copied().flatten();
                 if let Some(parent) = parent.and_then(|index| nodes.get_mut(index)) {

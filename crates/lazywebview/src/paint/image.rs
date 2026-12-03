@@ -65,15 +65,17 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
         rect: geometry.content,
         radii: geometry.content_radii,
     });
+    // An empty content box clips everything away.
+    if clip.is_none() {
+        return;
+    }
     painter.push(Item::Image {
         image,
         dest,
         radii: Radii::default(),
         alpha,
     });
-    if clip.is_some() {
-        painter.push(Item::PopClip);
-    }
+    painter.push(Item::PopClip);
 }
 
 /// Where the picture goes in `content` (CSS Images 3 §5.5), centred as

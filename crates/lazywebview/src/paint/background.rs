@@ -83,6 +83,9 @@ fn paint_image(
         width: floor_tile(tile.width, area.painted.width, repeat.0),
         height: floor_tile(tile.height, area.painted.height, repeat.1),
     };
+    if tile.width <= 0.0 || tile.height <= 0.0 {
+        return;
+    }
     let origin = tile_origin(style, area, tile, repeat);
     painter.push(Item::Tiles {
         image,
@@ -142,8 +145,8 @@ fn scale_to(along: f32, reference: f32, other: f32) -> f32 {
     }
 }
 
-/// A tile no smaller than keeps a host's loop bounded; a side that is not
-/// positive stays so and the image is not drawn (the item is dropped).
+/// A tile no smaller than this keeps a host's loop bounded; a side that is
+/// not positive stays so, and the image is then not drawn.
 fn floor_tile(tile: f32, painted: f32, repeats: bool) -> f32 {
     if !repeats || tile <= 0.0 {
         return tile;

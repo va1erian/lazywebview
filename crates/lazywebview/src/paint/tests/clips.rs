@@ -301,3 +301,50 @@ fn an_image_that_is_hidden_is_listed_but_not_drawn_and_opacity_fades_it() {
         ])
     );
 }
+
+#[test]
+fn a_clip_with_no_area_hides_its_content_instead_of_showing_it() {
+    // The preheader trick: `max-height: 0; overflow: hidden`.
+    let mut page = TestPage::new();
+    let clipping = page.style(hidden);
+    let red = page.style(|s| s.background_color = RED);
+    let text = page.text(red, "hidden");
+    let line = page.line(red, 96.0, false, &[at(0.0, 0.0, text)]);
+    let block = page.boxed(None, red, (100.0, 16.0), &[at(0.0, 0.0, line)]);
+    let root = child_of(&mut page, clipping, (100.0, 0.0), block, 0.0);
+    assert_eq!(kinds(&page.list(root)), Vec::<&str>::new());
+}
+
+#[test]
+fn floated_and_inline_block_images_are_drawn() {
+    for display in [Display::Block, Display::InlineBlock] {
+        let mut page = TestPage::new();
+        let (style, img) = image_page(&mut page, "f.png", |s| {
+            s.display = display;
+            if display == Display::Block {
+                s.float = crate::style::Float::Left;
+            }
+        });
+        let picture = page.boxed(Some(img), style, (10.0, 10.0), &[]);
+        let plain = page.style(|_| {});
+        let root = child_of(&mut page, plain, (10.0, 10.0), picture, 0.0);
+        assert_eq!(kinds(&page.list(root)), ["Image"], "{display:?}");
+    }
+}
+
+#[test]
+fn a_clipping_table_draws_its_cells_inside_the_clip() {
+    let mut page = TestPage::new();
+    let table = page.style(|s| {
+        s.display = Display::Table;
+        hidden(s);
+        radius(s, 8.0);
+    });
+    let cell = page.style(|s| {
+        s.display = Display::TableCell;
+        s.background_color = RED;
+    });
+    let cell_box = page.boxed(None, cell, (40.0, 20.0), &[]);
+    let root = child_of(&mut page, table, (40.0, 20.0), cell_box, 0.0);
+    assert_eq!(kinds(&page.list(root)), ["PushClip", "Rect", "PopClip"]);
+}

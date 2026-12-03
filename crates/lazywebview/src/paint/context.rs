@@ -48,6 +48,8 @@ struct Context {
     cursor: usize,
     /// Whether a clip was pushed for it, so it must be popped.
     clip_open: bool,
+    /// The clip is empty, so everything inside it is cut away.
+    hidden: bool,
 }
 
 /// What a pass found at a node.
@@ -84,21 +86,31 @@ pub(super) fn paint_page(painter: &mut Painter<'_>) {
 /// Starts the context at `index`: its own decoration, then its clip.
 fn begin(painter: &mut Painter<'_>, index: usize) -> Option<Context> {
     let node = painter.scene.node(index)?;
-    own::paint(painter, index);
-    let clip_open = node.clipped && {
+    own::paint_self(painter, index);
+    let mut clip_open = false;
+    let mut hidden = false;
+    if node.clipped {
         let geometry = super::geometry::BoxGeometry::of(node);
-        painter
+        clip_open = painter
             .push(Item::PushClip {
                 rect: geometry.padding,
                 radii: geometry.padding_radii,
             })
-            .is_some()
-    };
+            .is_some();
+        // A clip with no area shows nothing: drawing the content without it
+        // would show what the page meant to hide (the preheader trick).
+        hidden = !clip_open;
+    }
+    if !hidden {
+        own::paint_parts(painter, index);
+        image::paint(painter, index);
+    }
     Some(Context {
         root: index,
         pass: Pass::Blocks,
         cursor: index + 1,
         clip_open,
+        hidden,
     })
 }
 
@@ -125,7 +137,11 @@ fn finish_pass(painter: &mut Painter<'_>, stack: &mut Vec<Context>) {
 /// context (returned) or the pass is done (`None`).
 fn advance(painter: &mut Painter<'_>, context: &mut Context) -> Option<usize> {
     let scene = painter.scene;
-    let end = scene.node(context.root).map_or(0, |root| root.end);
+    let end = if context.hidden {
+        0
+    } else {
+        scene.node(context.root).map_or(0, |root| root.end)
+    };
     while context.cursor < end {
         let index = context.cursor;
         let node = scene.node(index)?;

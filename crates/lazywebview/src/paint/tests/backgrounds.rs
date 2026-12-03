@@ -365,3 +365,15 @@ fn the_root_background_wins_and_the_body_then_paints_its_own() {
         ])
     );
 }
+
+#[test]
+fn a_zero_sized_tile_is_not_drawn() {
+    let mut page = TestPage::new();
+    let image = url(&mut page, "z.png");
+    let style = page.style(|s| {
+        s.background_image = Some(image);
+        s.background_size = BackgroundSize::Explicit(length(0.0), length(10.0));
+    });
+    let root = boxed_in_root(&mut page, style, (50.0, 50.0));
+    assert!(page.list(root).items().is_empty());
+}
