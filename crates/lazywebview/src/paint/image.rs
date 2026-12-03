@@ -1,6 +1,6 @@
 //! `<img>`: the picture inside the content box, placed by `object-fit`.
 
-use super::geometry::{BoxGeometry, is_square};
+use super::geometry::{BoxGeometry, fit_proportionally, is_square};
 use super::painter::{Painter, alpha_of};
 use crate::display_list::Item;
 use crate::dom::known;
@@ -83,20 +83,17 @@ fn fit(fit: ObjectFit, content: Rect, natural: Option<Size>) -> Rect {
     let Some(natural) = natural.filter(|n| n.width > 0.0 && n.height > 0.0) else {
         return content;
     };
-    let ratio_fit = |pick: fn(f32, f32) -> f32| {
-        let scale = pick(content.width / natural.width, content.height / natural.height);
-        Size {
-            width: natural.width * scale,
-            height: natural.height * scale,
-        }
+    let content_size = Size {
+        width: content.width,
+        height: content.height,
     };
     let size = match fit {
         ObjectFit::Fill => return content,
-        ObjectFit::Contain => ratio_fit(f32::min),
-        ObjectFit::Cover => ratio_fit(f32::max),
+        ObjectFit::Contain => fit_proportionally(natural, content_size, false).unwrap_or(natural),
+        ObjectFit::Cover => fit_proportionally(natural, content_size, true).unwrap_or(natural),
         ObjectFit::None => natural,
         ObjectFit::ScaleDown => {
-            let contained = ratio_fit(f32::min);
+            let contained = fit_proportionally(natural, content_size, false).unwrap_or(natural);
             if contained.width < natural.width {
                 contained
             } else {

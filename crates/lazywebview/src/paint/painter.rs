@@ -10,8 +10,8 @@ use super::scene::Scene;
 use crate::display_list::{DisplayListBuilder, Item};
 use crate::geom::{Color, Edges, Radii, Rect, Size};
 use crate::limits::clamp_px;
-use crate::style::BackgroundImage;
 use crate::style::BackgroundId;
+use crate::style::BackgroundImage;
 
 /// What painting needs that is not in the fragment tree or the styles.
 pub(crate) trait Resources {
@@ -100,11 +100,7 @@ fn finite(value: f32) -> f32 {
 
 fn sanitize(item: Item) -> Option<Item> {
     Some(match item {
-        Item::Rect {
-            rect,
-            radii,
-            color,
-        } => Item::Rect {
+        Item::Rect { rect, radii, color } => Item::Rect {
             rect: clean(rect)?,
             radii: clean_radii(radii),
             color,

@@ -29,34 +29,32 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize, geometry: &BoxGeome
     let widths = node.edges().border;
     let style = node.style;
     let opacity = node.opacity;
-    let side = |side, width: f32, line: LineStyle, color: Color| {
-        let drawn = styled(line, side, color);
-        match drawn {
-            Some((border_style, color)) if width > 0.0 && faded(color, opacity).a > 0 => {
-                (border_style, faded(color, opacity))
-            }
-            _ => (BorderStyle::None, color),
+    let resolve = |side, width: f32, line: LineStyle, color: Color| match styled(line, side, color)
+    {
+        Some((border_style, color)) if width > 0.0 && faded(color, opacity).a > 0 => {
+            (border_style, faded(color, opacity))
         }
+        _ => (BorderStyle::None, color),
     };
-    let top = side(
+    let top = resolve(
         Side::Top,
         widths.top,
         style.border_style.top,
         style.border_color.top,
     );
-    let right = side(
+    let right = resolve(
         Side::Right,
         widths.right,
         style.border_style.right,
         style.border_color.right,
     );
-    let bottom = side(
+    let bottom = resolve(
         Side::Bottom,
         widths.bottom,
         style.border_style.bottom,
         style.border_color.bottom,
     );
-    let left = side(
+    let left = resolve(
         Side::Left,
         widths.left,
         style.border_style.left,
@@ -104,6 +102,9 @@ fn styled(line: LineStyle, side: Side, color: Color) -> Option<(BorderStyle, Col
 /// Chrome's `BoxBorderPainter::CalculateBorderStyleColor`: the dark side is
 /// darkened unless the colour is already darker than a fixed dark grey, the
 /// light side lightened unless already lighter than a fixed light grey.
+/// Black has its own greys, and white's dark side its own. The numbers were
+/// read off Chrome's rendering of `inset`, `outset`, `groove` and `ridge`
+/// borders in grey, black, white and orange.
 fn shade(color: Color, dark: bool) -> Color {
     const DARK_BASE: Color = Color {
         r: 0x20,
@@ -129,17 +130,31 @@ fn shade(color: Color, dark: bool) -> Color {
         b: 255,
         a: 255,
     };
+    if distance(color, BLACK) == 0 {
+        let grey = if dark { 0x54 } else { 0xa8 };
+        return Color {
+            r: grey,
+            g: grey,
+            b: grey,
+            a: color.a,
+        };
+    }
     if dark {
+        if distance(color, WHITE) == 0 {
+            return Color {
+                r: 0xab,
+                g: 0xab,
+                b: 0xab,
+                a: color.a,
+            };
+        }
         if distance(color, BLACK) > distance(color, DARK_BASE) {
-            darker(color)
-        } else {
-            color
+            return scaled(color, darkening(color), f32::round);
         }
     } else if distance(color, WHITE) > distance(color, LIGHT_BASE) {
-        lighter(color)
-    } else {
-        color
+        return scaled(color, lightening(color), f32::floor);
     }
+    color
 }
 
 /// The squared distance of the colour channels (alpha ignored).
@@ -148,43 +163,33 @@ fn distance(a: Color, b: Color) -> i32 {
     d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
 }
 
-/// Blink's `Color::Dark`.
-fn darker(color: Color) -> Color {
-    const DARKENED_WHITE: u8 = 0xab;
-    if (color.r, color.g, color.b) == (255, 255, 255) {
-        return Color {
-            r: DARKENED_WHITE,
-            g: DARKENED_WHITE,
-            b: DARKENED_WHITE,
-            a: color.a,
-        };
-    }
-    let strongest = f32::from(color.r.max(color.g).max(color.b)) / 255.0;
-    if strongest <= 0.0 {
-        return color;
-    }
-    let multiplier = ((strongest - 0.33) / strongest).max(0.0);
-    scaled(color, multiplier)
+/// The strongest channel, 0 to 1.
+fn strongest(color: Color) -> f32 {
+    f32::from(color.r.max(color.g).max(color.b)) / 255.0
 }
 
-/// Blink's `Color::Light`.
-fn lighter(color: Color) -> Color {
-    const LIGHTENED_BLACK: u8 = 0x54;
-    let strongest = f32::from(color.r.max(color.g).max(color.b)) / 255.0;
-    if strongest <= 0.0 {
-        return Color {
-            r: LIGHTENED_BLACK,
-            g: LIGHTENED_BLACK,
-            b: LIGHTENED_BLACK,
-            a: color.a,
-        };
+/// Blink's `Color::Dark`: drop the strongest channel by a third of full.
+fn darkening(color: Color) -> f32 {
+    let v = strongest(color);
+    if v <= 0.0 {
+        0.0
+    } else {
+        ((v - 0.33) / v).max(0.0)
     }
-    let multiplier = (strongest + 0.33).min(1.0) / strongest;
-    scaled(color, multiplier)
 }
 
-fn scaled(color: Color, multiplier: f32) -> Color {
-    let channel = |value: u8| (f32::from(value) * multiplier).round().clamp(0.0, 255.0) as u8;
+/// Blink's `Color::Light`: raise it by a third of full, up to white.
+fn lightening(color: Color) -> f32 {
+    let v = strongest(color);
+    if v <= 0.0 {
+        1.0
+    } else {
+        (v + 0.33).min(1.0) / v
+    }
+}
+
+fn scaled(color: Color, multiplier: f32, snap: fn(f32) -> f32) -> Color {
+    let channel = |value: u8| snap(f32::from(value) * multiplier).clamp(0.0, 255.0) as u8;
     Color {
         r: channel(color.r),
         g: channel(color.g),

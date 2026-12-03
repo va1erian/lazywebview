@@ -122,3 +122,27 @@ fn shrink(radii: Radii, edges: Edges<f32>) -> Radii {
 pub(super) fn is_square(radii: &Radii) -> bool {
     radii.iter().all(|r| r.width <= 0.0 || r.height <= 0.0)
 }
+
+/// `natural` scaled, keeping its proportions, until it just fits inside
+/// `bounds` (`cover` false: `contain`) or just covers it (`cover` true).
+/// The side that decides is set to the bounds' exactly, and the other is its
+/// proportional share, so that no rounding is left in the side that fits.
+/// `None` for a size with no area.
+pub(super) fn fit_proportionally(natural: Size, bounds: Size, cover: bool) -> Option<Size> {
+    if natural.width <= 0.0 || natural.height <= 0.0 {
+        return None;
+    }
+    // bounds.width / natural.width <= bounds.height / natural.height
+    let width_decides = (bounds.width * natural.height <= bounds.height * natural.width) != cover;
+    Some(if width_decides {
+        Size {
+            width: bounds.width,
+            height: natural.height * bounds.width / natural.width,
+        }
+    } else {
+        Size {
+            width: natural.width * bounds.height / natural.height,
+            height: bounds.height,
+        }
+    })
+}

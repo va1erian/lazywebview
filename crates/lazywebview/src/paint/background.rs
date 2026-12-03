@@ -4,12 +4,13 @@
 //! border-box`, the initial value) and positioned against the padding box
 //! (`background-origin: padding-box`).
 
+use super::geometry::fit_proportionally;
 use super::gradient::{self, LengthBases};
 use super::painter::{Painter, alpha_of, faded};
 use crate::display_list::Item;
 use crate::geom::{Point, Radii, Rect, Size};
-use crate::style::computed::{LengthAuto, LengthPercentage};
 use crate::style::computed::BackgroundSize;
+use crate::style::computed::{LengthAuto, LengthPercentage};
 use crate::style::{BackgroundImage, ComputedStyle};
 
 /// The most tiles a host is asked to draw along one axis, whatever size the
@@ -103,8 +104,8 @@ fn tile_size(size: BackgroundSize, positioned: Rect, natural: Option<Size>) -> O
     };
     match size {
         BackgroundSize::Auto => natural,
-        BackgroundSize::Cover => fitted(natural?, positioned_size, f32::max),
-        BackgroundSize::Contain => fitted(natural?, positioned_size, f32::min),
+        BackgroundSize::Cover => fit_proportionally(natural?, positioned_size, true),
+        BackgroundSize::Contain => fit_proportionally(natural?, positioned_size, false),
         BackgroundSize::Explicit(width, height) => {
             let width = length(width, positioned.width);
             let height = length(height, positioned.height);
@@ -141,19 +142,6 @@ fn scale_to(along: f32, reference: f32, other: f32) -> f32 {
     }
 }
 
-/// `natural` scaled, keeping its proportions, by the larger (`cover`) or
-/// smaller (`contain`) of the factors that make each side match `bounds`.
-fn fitted(natural: Size, bounds: Size, pick: fn(f32, f32) -> f32) -> Option<Size> {
-    if natural.width <= 0.0 || natural.height <= 0.0 {
-        return None;
-    }
-    let scale = pick(bounds.width / natural.width, bounds.height / natural.height);
-    Some(Size {
-        width: natural.width * scale,
-        height: natural.height * scale,
-    })
-}
-
 /// A tile no smaller than keeps a host's loop bounded; a side that is not
 /// positive stays so and the image is not drawn (the item is dropped).
 fn floor_tile(tile: f32, painted: f32, repeats: bool) -> f32 {
@@ -164,13 +152,21 @@ fn floor_tile(tile: f32, painted: f32, repeats: bool) -> f32 {
 }
 
 /// Where the first tile's top-left is. On an axis that repeats it is moved
-/// back by whole tiles to the last one that starts at or before the painted
+/// by whole tiles to the last one that starts at or before the painted
 /// area, so the host's loop begins at the area's edge.
 fn tile_origin(style: &ComputedStyle, area: Area, tile: Size, repeat: (bool, bool)) -> Point {
     let position = |at: LengthPercentage, free: f32| at.px + at.percent * free / 100.0;
     let mut origin = Point {
-        x: area.positioned.x + position(style.background_position[0], area.positioned.width - tile.width),
-        y: area.positioned.y + position(style.background_position[1], area.positioned.height - tile.height),
+        x: area.positioned.x
+            + position(
+                style.background_position[0],
+                area.positioned.width - tile.width,
+            ),
+        y: area.positioned.y
+            + position(
+                style.background_position[1],
+                area.positioned.height - tile.height,
+            ),
     };
     if repeat.0 {
         origin.x = back_to(origin.x, tile.width, area.painted.x);
@@ -185,7 +181,7 @@ fn back_to(origin: f32, tile: f32, start: f32) -> f32 {
     if tile <= 0.0 {
         return origin;
     }
-    origin - ((origin - start) / tile).floor() * tile
+    origin - ((origin - start) / tile).ceil() * tile
 }
 
 fn paint_gradient(

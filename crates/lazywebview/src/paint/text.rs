@@ -7,15 +7,15 @@ use crate::geom::{Radii, Rect};
 use crate::layout::FragmentKind;
 use crate::style::Visibility;
 
-// Where Chrome puts the lines for common fonts, as fractions of the font
-// size, since the host reports no underline metrics. Measured against
-// Chrome's rendering of Arial and Times New Roman at 12 to 32 px:
-// an underline starts a tenth of an em below the baseline and is a
-// sixteenth of an em thick (at least one pixel); a line-through is centred
-// a third of the ascent above the baseline; an overline sits on the top of
-// the glyphs' extent. Chrome snaps each line to whole pixels.
-const UNDERLINE_OFFSET: f32 = 0.1;
-const THICKNESS: f32 = 1.0 / 16.0;
+// Where Chrome puts the lines, since the host reports no underline metrics.
+// Read off Chrome's rendering of Arial and Times New Roman at 12 to 48 px
+// (identical for the two): lines are as thick as a tenth of the font size
+// rounded down, at least a pixel; an underline starts a sixteenth of an em
+// below the baseline (at least a pixel); an overline ends where the glyphs'
+// extent starts; a line-through is centred a third of the ascent above the
+// baseline (within a pixel). Chrome snaps all of them to whole pixels.
+const THICKNESS: f32 = 0.1;
+const UNDERLINE_OFFSET: f32 = 1.0 / 16.0;
 const LINE_THROUGH_HEIGHT: f32 = 1.0 / 3.0;
 
 /// Paints text node `index`, if it shows.
@@ -45,7 +45,15 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
     let baseline_y = rect.y + baseline;
     let color = faded(node.style.inherited.color, node.opacity);
     let lines = node.decoration;
-    paint_lines(painter, rect, baseline_y, *font_size, lines, node.opacity, false);
+    paint_lines(
+        painter,
+        rect,
+        baseline_y,
+        *font_size,
+        lines,
+        node.opacity,
+        false,
+    );
     let range = painter.list.push_str(string);
     let item = painter.push(Item::Text {
         rect,
@@ -60,7 +68,15 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
     if let Some(slot) = painter.text_items.get_mut(index) {
         *slot = item;
     }
-    paint_lines(painter, rect, baseline_y, *font_size, lines, node.opacity, true);
+    paint_lines(
+        painter,
+        rect,
+        baseline_y,
+        *font_size,
+        lines,
+        node.opacity,
+        true,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,14 +88,13 @@ enum Line {
 
 /// Where a line's top edge is, given the text's rectangle and baseline.
 fn line_top(line: Line, text: Rect, baseline: f32, size: f32, thickness: f32) -> f32 {
-    let top = match line {
-        Line::Underline => baseline + (size * UNDERLINE_OFFSET).round().max(1.0),
-        Line::Overline => text.y,
+    match line {
+        Line::Underline => baseline.round() + (size * UNDERLINE_OFFSET).round().max(1.0),
+        Line::Overline => text.y.round() - thickness,
         Line::LineThrough => {
-            baseline - (baseline - text.y) * LINE_THROUGH_HEIGHT - thickness / 2.0
+            (baseline - (baseline - text.y) * LINE_THROUGH_HEIGHT - thickness / 2.0).round()
         }
-    };
-    top.round()
+    }
 }
 
 /// The lines Chrome draws behind the glyphs (underline, overline) or, with
@@ -93,7 +108,7 @@ fn paint_lines(
     opacity: f32,
     in_front: bool,
 ) {
-    let thickness = (size * THICKNESS).round().max(1.0);
+    let thickness = (size * THICKNESS).floor().max(1.0);
     let wanted = [
         (Line::Underline, lines.underline),
         (Line::Overline, lines.overline),

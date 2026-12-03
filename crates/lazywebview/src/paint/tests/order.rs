@@ -4,9 +4,24 @@ use super::support::{TestPage, at, lines};
 use crate::geom::Color;
 use crate::style::{Display, Float, Visibility};
 
-const RED: Color = Color { r: 255, g: 0, b: 0, a: 255 };
-const GREEN: Color = Color { r: 0, g: 128, b: 0, a: 255 };
-const BLUE: Color = Color { r: 0, g: 0, b: 255, a: 255 };
+const RED: Color = Color {
+    r: 255,
+    g: 0,
+    b: 0,
+    a: 255,
+};
+const GREEN: Color = Color {
+    r: 0,
+    g: 128,
+    b: 0,
+    a: 255,
+};
+const BLUE: Color = Color {
+    r: 0,
+    g: 0,
+    b: 255,
+    a: 255,
+};
 
 #[test]
 fn block_backgrounds_come_before_floats_and_floats_before_inline_content() {
@@ -66,7 +81,11 @@ fn an_inline_block_is_painted_whole_in_the_inline_layer() {
         plain,
         100.0,
         false,
-        &[at(0.0, 0.0, x), at(16.0, 0.0, inline_block), at(46.0, 0.0, z)],
+        &[
+            at(0.0, 0.0, x),
+            at(16.0, 0.0, inline_block),
+            at(46.0, 0.0, z),
+        ],
     );
     let root = page.boxed(None, plain, (100.0, 16.0), &[at(0.0, 0.0, line)]);
     assert_eq!(
@@ -94,7 +113,12 @@ fn table_layers_paint_before_cells_even_when_a_cell_spans_rows() {
     let table_style = paint(&mut page, Display::Table, RED);
     let group_style = paint(&mut page, Display::TableRowGroup, GREEN);
     let row_style = paint(&mut page, Display::TableRow, BLUE);
-    let cell_color = Color { r: 1, g: 2, b: 3, a: 255 };
+    let cell_color = Color {
+        r: 1,
+        g: 2,
+        b: 3,
+        a: 255,
+    };
     let cell_style = paint(&mut page, Display::TableCell, cell_color);
     // The first row's cell spans both rows; the second row's background
     // must not be painted over it.

@@ -115,7 +115,10 @@ fn clip_to_unit(stops: &[(f32, Color)]) -> Option<Vec<(f32, Color)>> {
         if let Some((before, before_color)) = previous {
             for edge in [0.0, 1.0] {
                 if (before < edge && offset > edge) || (before > edge && offset < edge) {
-                    clipped.push((edge, mix(before_color, color, (edge - before) / (offset - before))));
+                    clipped.push((
+                        edge,
+                        mix(before_color, color, (edge - before) / (offset - before)),
+                    ));
                 }
             }
         }
@@ -128,7 +131,11 @@ fn clip_to_unit(stops: &[(f32, Color)]) -> Option<Vec<(f32, Color)>> {
         // Every stop is on one side: the box is one colour.
         let color = match (stops.first(), stops.last()) {
             (Some(&(offset, first)), Some(&(_, last))) => {
-                if offset > 1.0 { first } else { last }
+                if offset > 1.0 {
+                    first
+                } else {
+                    last
+                }
             }
             _ => return None,
         };

@@ -72,7 +72,12 @@ impl TestPage {
     }
 
     /// A new element under `parent`.
-    pub fn element(&mut self, parent: NodeId, name: LocalName, attributes: &[(LocalName, &str)]) -> NodeId {
+    pub fn element(
+        &mut self,
+        parent: NodeId,
+        name: LocalName,
+        attributes: &[(LocalName, &str)],
+    ) -> NodeId {
         element(&mut self.document, parent, name, attributes)
     }
 
@@ -131,12 +136,21 @@ impl TestPage {
     }
 
     /// A line box of `width` x 16.
-    pub fn line(&mut self, style: StyleId, width: f32, forced_break: bool, kids: &[Child]) -> FragmentId {
+    pub fn line(
+        &mut self,
+        style: StyleId,
+        width: f32,
+        forced_break: bool,
+        kids: &[Child],
+    ) -> FragmentId {
         let kind = FragmentKind::Line {
             baseline: 12.8,
             forced_break,
         };
-        let size = Size { width, height: 16.0 };
+        let size = Size {
+            width,
+            height: 16.0,
+        };
         self.fragments.push(kind, None, style, size, kids)
     }
 
@@ -146,13 +160,23 @@ impl TestPage {
     }
 
     pub fn text_sized(&mut self, style: StyleId, string: &str, font_size: f32) -> FragmentId {
+        self.text_justified(style, string, font_size, 0.0)
+    }
+
+    pub fn text_justified(
+        &mut self,
+        style: StyleId,
+        string: &str,
+        font_size: f32,
+        justify: f32,
+    ) -> FragmentId {
         let text = self.fragments.push_text(string);
         let kind = FragmentKind::Text {
             text,
             font: FontId(7),
             font_size,
             baseline: font_size * 0.8,
-            justify: 0.0,
+            justify,
         };
         let size = Size {
             width: font_size * string.chars().count() as f32,
@@ -265,13 +289,23 @@ fn fold(text: &str, name: &str, fields: &[&str], render: fn(&[&str]) -> String) 
 fn compact(text: &str) -> String {
     let text = fold(text, "Color", &["r", "g", "b", "a"], |v| {
         let byte = |s: &str| s.parse::<u8>().unwrap_or(0);
-        format!("#{:02x}{:02x}{:02x}{:02x}", byte(v[0]), byte(v[1]), byte(v[2]), byte(v[3]))
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            byte(v[0]),
+            byte(v[1]),
+            byte(v[2]),
+            byte(v[3])
+        )
     });
     let text = fold(&text, "Rect", &["x", "y", "width", "height"], |v| {
         format!("[{} {} {} {}]", v[0], v[1], v[2], v[3])
     });
-    let text = fold(&text, "Size", &["width", "height"], |v| format!("{}x{}", v[0], v[1]));
-    let text = fold(&text, "Point", &["x", "y"], |v| format!("({},{})", v[0], v[1]));
+    let text = fold(&text, "Size", &["width", "height"], |v| {
+        format!("{}x{}", v[0], v[1])
+    });
+    let text = fold(&text, "Point", &["x", "y"], |v| {
+        format!("({},{})", v[0], v[1])
+    });
     let text = fold(&text, "Edges", &["top", "right", "bottom", "left"], |v| {
         format!("<{} {} {} {}>", v[0], v[1], v[2], v[3])
     });
