@@ -175,9 +175,12 @@ fn legacy_presentational_attributes() {
 fn quirks_mode_tables_reset_inherited_text() {
     let mut dom = TestDom::new().quirks();
     dom.body_attribute("text", "navy");
-    dom.sheet("body { font-size: 20px; font-weight: bold; color: red; text-align: center }");
+    dom.sheet("body { font-size: 20px; font-weight: bold; text-align: center }");
     let body = dom.body;
     let table = dom.add(body, "table", &[]);
+    let tr = dom.add(table, "tr", &[]);
+    let td = dom.add(tr, "td", &[("style", "color: green")]);
+    let nested = dom.add(td, "table", &[]);
     let li = dom.add(body, "li", &[]);
     let styles = dom.cascade(800.0);
     let table = style_of(&styles, table);
@@ -185,10 +188,39 @@ fn quirks_mode_tables_reset_inherited_text() {
     assert_eq!(table.inherited.font_weight, 400);
     assert_eq!(table.inherited.color, rgb(0, 0, 128));
     assert_eq!(table.inherited.text_align, TextAlign::Start);
+    // Not the cell's colour: the body's.
+    assert_eq!(style_of(&styles, nested).inherited.color, rgb(0, 0, 128));
     assert_eq!(
         style_of(&styles, li).inherited.list_style_position,
         ListStylePosition::Inside
     );
+}
+
+#[test]
+fn a_dark_color_scheme_meta_makes_text_white() {
+    let mut dom = TestDom::new();
+    let head = dom.head;
+    dom.add(
+        head,
+        "meta",
+        &[("name", "color-scheme"), ("content", "dark")],
+    );
+    let p = dom.add(dom.body, "p", &[("contenteditable", "")]);
+    let styles = dom.cascade(800.0);
+    assert_eq!(style_of(&styles, p).inherited.color, rgb(255, 255, 255));
+    assert_eq!(
+        style_of(&styles, p).inherited.white_space,
+        WhiteSpace::PreWrap
+    );
+    let mut light = TestDom::new();
+    let head = light.head;
+    light.add(
+        head,
+        "meta",
+        &[("name", "color-scheme"), ("content", "light dark")],
+    );
+    let body = light.body;
+    assert_eq!(light.style(body).inherited.color, rgb(0, 0, 0));
 }
 
 #[test]

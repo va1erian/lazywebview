@@ -31,6 +31,7 @@ pub struct HintNames {
     pub topmargin: Option<LocalName>,
     pub bordercolor: Option<LocalName>,
     pub clear: Option<LocalName>,
+    pub contenteditable: Option<LocalName>,
 }
 
 impl HintNames {
@@ -43,6 +44,7 @@ impl HintNames {
             topmargin: names.lookup("topmargin"),
             bordercolor: names.lookup("bordercolor"),
             clear: names.lookup("clear"),
+            contenteditable: names.lookup("contenteditable"),
         }
     }
 }
@@ -188,6 +190,13 @@ impl<'d> Emitter<'_, 'd> {
                     .is_some_and(|t| t.eq_ignore_ascii_case("image")));
         match (element.name, name) {
             (_, HIDDEN) => self.set(P::Display, Value::Keyword(K::None)),
+            (_, _) if Some(name) == names.contenteditable => {
+                let editable = ["", "true", "plaintext-only"];
+                if editable.iter().any(|e| value.eq_ignore_ascii_case(e)) {
+                    self.set(P::WhiteSpace, Value::Keyword(K::PreWrap));
+                    self.set(P::OverflowWrap, Value::Keyword(K::BreakWord));
+                }
+            }
             (BODY | TABLE, BGCOLOR) => self.color(&[P::BackgroundColor], value),
             (BODY | TABLE, BACKGROUND) => self.background(value),
             (BODY, TEXT) => self.color(&[P::Color], value),

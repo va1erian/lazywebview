@@ -19,9 +19,10 @@ use PropertyId as P;
 /// The colours HTML lets `<body>` set for the whole document.
 #[derive(Debug, Clone, Copy)]
 pub struct DocumentColors {
-    /// `<body text>`: what quirks mode's tables reset `color` to.
+    /// The root's colour, then the body's once it is computed: what quirks
+    /// mode's tables reset `color` to (`-internal-quirk-inherit`).
     pub text: Color,
-    /// `<body link>`: `-webkit-link`.
+    /// `<body link>`, or the default: `-webkit-link`.
     pub link: Color,
 }
 

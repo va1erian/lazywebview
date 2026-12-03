@@ -7,6 +7,7 @@
 //! winning value of each property is a reference into a rule, a hint or the
 //! element's parsed `style=`, so nothing is cloned per element.
 
+use crate::ColorScheme;
 use crate::css::{Declaration, MediaEnvironment, ParseMode, Stylesheet, parse_declarations_in};
 use crate::dom::{Document, Edge, Element, NodeData, NodeId, QuirksMode, known};
 use crate::geom::Color;
@@ -58,6 +59,10 @@ pub fn run(document: &Document, media: &MediaEnvironment) -> Styles {
     let mut backgrounds = Backgrounds::default();
     let mut buffers = Buffers::default();
     let mut root_font_size = ComputedStyle::INITIAL.inherited.font_size;
+    let mut colors = resolver.colors;
+    let mut initial = ComputedStyle::INITIAL;
+    initial.inherited.color = colors.text;
+    let body = document.html_child(known::BODY);
     for edge in document.traverse(document.root()) {
         let Edge::Open(node) = edge else {
             continue;
@@ -66,7 +71,7 @@ pub fn run(document: &Document, media: &MediaEnvironment) -> Styles {
         match document.node(node).map(|n| &n.data) {
             Some(NodeData::Element(element)) => {
                 let is_root = document.parent(node) == Some(document.root());
-                let inherited = parent.map_or(ComputedStyle::INITIAL, |p| *styles.get(p));
+                let inherited = parent.map_or(initial, |p| *styles.get(p));
                 let mut tables = Tables {
                     styles: &mut styles,
                     families: &mut families,
@@ -76,7 +81,7 @@ pub fn run(document: &Document, media: &MediaEnvironment) -> Styles {
                     parent: &inherited,
                     is_root,
                     is_table: element.is_html(known::TABLE),
-                    colors: resolver.colors,
+                    colors,
                     size: SizeContext {
                         quirks,
                         root_font_size,
@@ -86,6 +91,10 @@ pub fn run(document: &Document, media: &MediaEnvironment) -> Styles {
                 let style = resolver.style(node, element, &context, &mut buffers, &mut tables);
                 if is_root {
                     root_font_size = style.inherited.font_size;
+                }
+                // Quirks mode's tables reset `color` to the body's.
+                if Some(node) == body {
+                    colors.text = style.inherited.color;
                 }
                 let id = styles.push(style);
                 styles.assign(node, id);
@@ -125,7 +134,7 @@ impl<'a> Resolver<'a> {
             ua,
             author,
             hint_names: HintNames::new(&document.names),
-            colors: document_colors(document),
+            colors: document_colors(document, media),
         }
     }
 
@@ -199,24 +208,47 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// `<body text>` and `<body link>`, or Chrome's defaults.
-fn document_colors(document: &Document) -> DocumentColors {
-    let body = document
-        .html_child(known::BODY)
-        .and_then(|body| document.element(body));
-    let attribute = |name| body.and_then(|b| b.attribute(name)).and_then(legacy::color);
-    DocumentColors {
-        text: attribute(known::TEXT).unwrap_or(Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 255,
-        }),
-        link: attribute(known::LINK).unwrap_or(Color {
-            r: 0,
-            g: 0,
-            b: 238,
-            a: 255,
-        }),
+/// The page's text and link colours before `<body>` sets its own: Chrome's
+/// defaults, or their dark forms when `<meta name=color-scheme>` makes the
+/// page dark.
+fn document_colors(document: &Document, media: &MediaEnvironment) -> DocumentColors {
+    let opaque = |r, g, b| Color { r, g, b, a: 255 };
+    if dark(document, media) {
+        DocumentColors {
+            text: opaque(255, 255, 255),
+            link: opaque(0x9e, 0x9e, 0xff),
+        }
+    } else {
+        let body = document
+            .html_child(known::BODY)
+            .and_then(|body| document.element(body));
+        let link = body
+            .and_then(|b| b.attribute(known::LINK))
+            .and_then(legacy::color);
+        DocumentColors {
+            text: opaque(0, 0, 0),
+            link: link.unwrap_or(opaque(0, 0, 238)),
+        }
     }
+}
+
+/// Whether the first `<meta name=color-scheme>` picks the dark scheme: it
+/// lists `dark`, and either not `light` or the user prefers dark.
+fn dark(document: &Document, media: &MediaEnvironment) -> bool {
+    let meta = document.descendants(document.root()).find_map(|node| {
+        let element = document.element(node)?;
+        let named = element
+            .attribute(known::NAME)
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("color-scheme"));
+        (element.is_html(known::META) && named).then(|| element.attribute(known::CONTENT))?
+    });
+    let Some(content) = meta else {
+        return false;
+    };
+    let has = |scheme: &str| {
+        content
+            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+            .any(|word| word.eq_ignore_ascii_case(scheme))
+    };
+    has("dark") && (!has("light") || media.color_scheme == ColorScheme::Dark)
 }
