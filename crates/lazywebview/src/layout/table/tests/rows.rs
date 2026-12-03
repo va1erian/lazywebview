@@ -228,3 +228,97 @@ fn orphan_cells_line_up_in_a_row() {
     assert_box(&r, second, [42.0, 838.0, 32.0, 18.0]);
     assert_word(&r, second, [42.0, 839.0]);
 }
+
+/// Probed: a cell's percentage height makes its row a percentage row,
+/// which takes what the other rows leave; a table's `min-height` grows its
+/// rows like a `height`.
+#[test]
+fn cell_percentages_and_table_min_height() {
+    let mut page = Page::new();
+    let full = page.element(
+        page.body,
+        known::TABLE,
+        &[],
+        table().border(1.0).height(300.0),
+    );
+    let (tbody, first) = page.group_and_row(full);
+    let percent = cell().with(|s| {
+        s.height = LengthAuto::Length(LengthPercentage {
+            px: 0.0,
+            percent: 100.0,
+        })
+    });
+    td(&mut page, first, percent, "a");
+    let second = page.element(tbody, known::TR, &[], row());
+    td(&mut page, second, cell(), "b");
+    let at_least = table()
+        .border(1.0)
+        .with(|s| s.min_height = LengthAuto::Length(LengthPercentage::px(200.0)));
+    let min = page.element(page.body, known::TABLE, &[], at_least);
+    let (_, only) = page.group_and_row(min);
+    let a = td(&mut page, only, cell(), "a");
+    let r = page.render(&[(full, 34.0), (min, 334.0)]);
+    assert_box(&r, full, [8.0, 34.0, 26.0, 300.0]);
+    assert_box(&r, first, [11.0, 37.0, 20.0, 272.0]);
+    assert_box(&r, second, [11.0, 311.0, 20.0, 20.0]);
+    assert_box(&r, min, [8.0, 334.0, 26.0, 200.0]);
+    assert_box(&r, a, [11.0, 337.0, 20.0, 194.0]);
+    assert_word(&r, a, [13.0, 426.0]);
+}
+
+/// Probed: after the second layout, a row's baseline follows the content a
+/// percentage height moved; content that outgrows its row overflows it.
+#[test]
+fn the_second_layout_moves_baselines_not_rows() {
+    let mut page = Page::new();
+    let percent_child = |page: &mut Page, cell: NodeId, percent: f32| {
+        let style =
+            block().with(|s| s.height = LengthAuto::Length(LengthPercentage { px: 0.0, percent }));
+        page.element(cell, known::DIV, &[], style);
+    };
+    let tall = page.element(
+        page.body,
+        known::TABLE,
+        &[],
+        table().border(1.0).height(200.0),
+    );
+    let (_, tr) = page.group_and_row(tall);
+    let baseline = cell().valign(VerticalAlign::Baseline).border(1.0);
+    let pushed = page.element(tr, known::TD, &[], baseline);
+    percent_child(&mut page, pushed, 50.0);
+    let text = |s: &str| match words(s) {
+        StandIn::Text(pieces) => pieces,
+        _ => Vec::new(),
+    };
+    page.content(
+        Target::Node(pushed),
+        StandIn::Below {
+            percent: 50.0,
+            text: text("a"),
+        },
+    );
+    let beside = page.cell(tr, &[], baseline, words("b"));
+    let short = page.element(
+        page.body,
+        known::TABLE,
+        &[],
+        table().border(1.0).height(100.0),
+    );
+    let (_, tr) = page.group_and_row(short);
+    let full = page.element(tr, known::TD, &[], cell().border(1.0));
+    percent_child(&mut page, full, 100.0);
+    page.content(
+        Target::Node(full),
+        StandIn::Below {
+            percent: 100.0,
+            text: text("text"),
+        },
+    );
+    let r = page.render(&[(tall, 634.0), (short, 534.0)]);
+    assert_box(&r, pushed, [11.0, 637.0, 20.0, 194.0]);
+    assert_word(&r, pushed, [13.0, 734.0]);
+    assert_word(&r, beside, [35.0, 734.0]);
+    assert_box(&r, short, [8.0, 534.0, 74.0, 100.0]);
+    assert_box(&r, full, [11.0, 537.0, 68.0, 94.0]);
+    assert_word(&r, full, [13.0, 629.0]);
+}

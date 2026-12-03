@@ -53,10 +53,8 @@ pub fn size(rows: &mut [Row], grid: &Grid, cells: &[LaidCell], constraints: &Con
         let Some(row) = rows.get_mut(cell.row) else {
             continue;
         };
-        // A spanning cell shares its first row's baseline
-        // (probed: a rowspan cell aligned with a 40 px glyph beside it).
         if laid.align == Align::Baseline {
-            row.ascent = Some(row.ascent.map_or(laid.baseline, |a| a.max(laid.baseline)));
+            share_baseline(row, laid);
             if cell.row_span == 1 {
                 row.descent = row.descent.max(laid.min_height - laid.baseline);
             }
@@ -68,9 +66,9 @@ pub fn size(rows: &mut [Row], grid: &Grid, cells: &[LaidCell], constraints: &Con
     }
     for row in rows.iter_mut() {
         row.height = row.height.max(row.ascent.unwrap_or(0.0) + row.descent);
-        if let (Some(percent), Some(base)) = (row.percent, constraints.percent_base) {
-            row.height = row.height.max(base * percent / 100.0);
-        }
+    }
+    if let Some(base) = constraints.percent_base {
+        percentages(rows, base, constraints.target.unwrap_or(base));
     }
     let mut spanning: Vec<usize> = (0..grid.cells.len())
         .filter(|&i| grid.cells.get(i).is_some_and(|c| c.row_span > 1))
@@ -83,6 +81,47 @@ pub fn size(rows: &mut [Row], grid: &Grid, cells: &[LaidCell], constraints: &Con
     }
     if let Some(target) = constraints.target {
         grow(rows, 0..rows.len(), target, 0.0);
+    }
+}
+
+/// Grows the percentage rows to their share of `base`, each no taller
+/// than what the rows before it and the other rows leave of `target`
+/// (probed: a 100% row beside a 20 px row takes the height less 20 px).
+fn percentages(rows: &mut [Row], base: f32, target: f32) {
+    let others: f32 = rows
+        .iter()
+        .filter(|r| r.percent.is_none())
+        .map(|r| r.height)
+        .sum();
+    let mut left = target - others;
+    for row in rows.iter_mut() {
+        if let Some(percent) = row.percent {
+            row.height = row.height.max((base * percent / 100.0).min(left));
+            left -= row.height;
+        }
+    }
+}
+
+/// A spanning cell shares its first row's baseline (probed: a rowspan
+/// cell aligned with a 40 px glyph beside it).
+fn share_baseline(row: &mut Row, laid: &LaidCell) {
+    row.ascent = Some(row.ascent.map_or(laid.baseline, |a| a.max(laid.baseline)));
+}
+
+/// Recomputes the rows' baselines from their cells' final layouts, their
+/// heights kept (probed: text a percentage height pushed down in the
+/// second layout takes the row's baseline with it; content that outgrows
+/// its row overflows it).
+pub fn rebaseline(rows: &mut [Row], grid: &Grid, cells: &[LaidCell]) {
+    for row in rows.iter_mut() {
+        row.ascent = None;
+    }
+    for (cell, laid) in grid.cells.iter().zip(cells) {
+        if let Some(row) = rows.get_mut(cell.row)
+            && laid.align == Align::Baseline
+        {
+            share_baseline(row, laid);
+        }
     }
 }
 

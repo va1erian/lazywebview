@@ -38,6 +38,9 @@ pub enum StandIn {
     /// Nothing but a table, laid out as block layout lays out a block-level
     /// table child: through the context, in the cell's content box.
     Table(BoxId),
+    /// An empty block `percent`% of the cell's content-box height when the
+    /// cell has a definite one (its second layout), then `text`.
+    Below { percent: f32, text: Vec<Piece> },
 }
 
 #[derive(Debug, Default)]
@@ -74,7 +77,7 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> Option<Intrins
     let style = style(cx, id);
     let frame = frame(style, 0.0);
     let (min, max) = match content {
-        StandIn::Text(pieces) => text_widths(&pieces),
+        StandIn::Text(pieces) | StandIn::Below { text: pieces, .. } => text_widths(&pieces),
         StandIn::Fixed { min, max, .. } => (min, max),
         StandIn::Table(table) => {
             let inner = cx.intrinsic_widths(table);
@@ -132,6 +135,17 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Option<Lai
         StandIn::Fixed {
             height, baseline, ..
         } => (height, baseline),
+        StandIn::Below { percent, text } => {
+            let block = space.containing_height.map_or(0.0, |h| {
+                (h - frame.top - frame.bottom).max(0.0) * percent / 100.0
+            });
+            let below = Edges {
+                top: frame.top + block,
+                ..frame
+            };
+            let (height, baseline) = text_lines(cx, id, &text, inner, below, &mut kids);
+            (block + height, baseline.map(|b| b + block))
+        }
         StandIn::Table(table) => {
             let laid = cx.layout(
                 table,

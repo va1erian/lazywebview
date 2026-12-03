@@ -199,7 +199,7 @@ fn distribute_percent(span: &mut [Column], percent: f32) {
 
 /// The columns of a fixed-layout table: `<col>` widths, then the first
 /// row's cells (a spanning cell's width, less the spacing inside the span,
-/// split equally: probed); everything else is auto. `first_row` gives each
+/// split equally over the span: probed); everything else is auto. `first_row` gives each
 /// first-row cell's width as a length plus a percentage.
 pub fn fixed(
     grid: &Grid,
@@ -221,13 +221,15 @@ pub fn fixed(
         let Some(slots) = columns.get_mut(start..start + span) else {
             continue;
         };
-        let open = slots.iter().filter(|c| !c.specified).count().max(1) as f32;
+        // Probed: beside a `<col>` that sizes one of its columns, the
+        // other still gets only its share of the span.
+        let share = span.max(1) as f32;
         let inside = spacing * span.saturating_sub(1) as f32;
-        let length = (clamp_px(width.px) - inside).max(0.0) / open;
+        let length = (clamp_px(width.px) - inside).max(0.0) / share;
         for column in slots.iter_mut().filter(|c| !c.specified) {
             *column = FixedColumn {
                 length,
-                percent: width.percent.max(0.0) / open,
+                percent: width.percent.max(0.0) / share,
                 specified: true,
             };
         }

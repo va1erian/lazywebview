@@ -187,3 +187,25 @@ fn border_box_percentages_and_spans_with_spacing() {
         assert_box(&r, cell, [x, 125.0, width, 20.0]);
     }
 }
+
+/// Probed: a spanning first-row cell beside a `<col>` that sizes one of its
+/// columns still gives the other only its share of the span.
+#[test]
+fn a_span_beside_a_sized_column_keeps_its_share() {
+    let mut page = Page::new();
+    let t = page.element(page.body, known::TABLE, &[], fixed_table(600.0));
+    let column = display(Display::TableColumn);
+    let sized = page.element(t, known::COL, &[], column.width(100.0));
+    let shared = page.element(t, known::COL, &[], column);
+    let rest = page.element(t, known::COL, &[], column);
+    let (_, tr) = page.group_and_row(t);
+    let span = [(known::COLSPAN, "2")];
+    let a = page.cell(tr, &span, cell().border(1.0).width(300.0), words("a"));
+    let b = page.cell(tr, &[], cell().border(1.0), words("b"));
+    let r = page.render(&[(t, 8.0)]);
+    assert_box(&r, sized, [11.0, 11.0, 100.0, 20.0]);
+    assert_box(&r, shared, [113.0, 11.0, 151.0, 20.0]);
+    assert_box(&r, rest, [266.0, 11.0, 339.0, 20.0]);
+    assert_box(&r, a, [11.0, 11.0, 253.0, 20.0]);
+    assert_box(&r, b, [266.0, 11.0, 339.0, 20.0]);
+}

@@ -72,16 +72,19 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
         grid_top + border.top + padding.top + spacing,
         spacing,
     );
-    second_pass(
-        cx,
-        table,
-        &lefts,
-        &rights,
-        &rows,
-        &tops,
-        content_width,
-        &mut cells,
-    );
+    if table.percent_content.contains(&true) {
+        second_pass(
+            cx,
+            table,
+            &lefts,
+            &rights,
+            &rows,
+            &tops,
+            content_width,
+            &mut cells,
+        );
+        rows::rebaseline(&mut rows, &table.grid, &cells);
+    }
     let rows_height: f32 =
         rows.iter().map(|r| r.height).sum::<f32>() + spacing * (row_count + 1) as f32;
     let height = grid_top + (rows_height + vertical).max(specified.unwrap_or(0.0));
@@ -201,33 +204,55 @@ fn captions(
     y.max(0.0)
 }
 
-/// The table's own `height` as a border-box height, if it has one:
-/// absolute, or a percentage of a definite containing height.
+/// The table's own height as a border-box height, if it has one: the
+/// larger of its `height` and `min-height` (probed: `min-height` grows the
+/// rows), each absolute or a percentage of a definite containing height.
 fn specified_height(style: &ComputedStyle, space: &Space, vertical: f32) -> Option<f32> {
-    let LengthAuto::Length(height) = style.height else {
-        return None;
+    let resolve = |length: LengthAuto| {
+        let LengthAuto::Length(length) = length else {
+            return None;
+        };
+        let px = if length.is_absolute() {
+            length.px
+        } else {
+            length.resolve(space.containing_height?)
+        };
+        Some(match style.box_sizing {
+            BoxSizing::BorderBox => px.max(vertical),
+            BoxSizing::ContentBox => px.max(0.0) + vertical,
+        })
     };
-    let px = if height.is_absolute() {
-        height.px
-    } else {
-        height.resolve(space.containing_height?)
-    };
-    Some(match style.box_sizing {
-        BoxSizing::BorderBox => px.max(vertical),
-        BoxSizing::ContentBox => px.max(0.0) + vertical,
-    })
+    match (resolve(style.height), resolve(style.min_height)) {
+        (Some(height), Some(min)) => Some(height.max(min)),
+        (height, min) => height.or(min),
+    }
 }
 
-/// Each row's own `height`: fixed when absolute, a percentage otherwise.
+/// Each row's own `height`, fixed when absolute, a percentage otherwise;
+/// a one-row cell's percentage `height` is its row's too (probed:
+/// `<td height=100%>` takes all the height the other rows leave).
 pub(super) fn row_specs(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<Row> {
-    grid.rows
+    let mut rows: Vec<Row> = grid
+        .rows
         .iter()
         .map(|&row| match table_style(cx, row).height {
             LengthAuto::Length(h) if h.is_absolute() => Row::new(h.px, true, None),
             LengthAuto::Length(h) => Row::new(0.0, false, Some(h.percent.max(0.0))),
             LengthAuto::Auto => Row::new(0.0, false, None),
         })
-        .collect()
+        .collect();
+    for cell in grid.cells.iter().filter(|c| c.row_span == 1) {
+        let LengthAuto::Length(height) = table_style(cx, cell.id).height else {
+            continue;
+        };
+        if let Some(row) = rows.get_mut(cell.row)
+            && !height.is_absolute()
+        {
+            let percent = height.percent.max(0.0);
+            row.percent = Some(row.percent.map_or(percent, |p| p.max(percent)));
+        }
+    }
+    rows
 }
 
 fn row_tops(rows: &[Row], first: f32, spacing: f32) -> Vec<f32> {
