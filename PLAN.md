@@ -80,7 +80,8 @@ the UI thread) and xui has `TextShaper`, and neither exposes glyph runs.
 order; `DisplayList::visible(top, bottom)` iterates over the items a viewport
 needs, from an index built once per layout. Paint order is not top to bottom
 (every block background precedes all text), so it is not a slice: each item
-has a *visible extent*, its bounds cut by every clip around it, and items are
+has a *visible extent*, the vertical span of its bounds cut by every clip
+around it (empty if any of those rectangles is not finite), and items are
 grouped in chunks of 32 with the union of their extents. A query skips the
 chunks that miss the band and tests the rest. A pop gets its push's extent
 and nothing inside a clip can reach beyond the clip, so the clips in what it
