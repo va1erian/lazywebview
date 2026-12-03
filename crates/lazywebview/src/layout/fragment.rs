@@ -253,29 +253,33 @@ impl Iterator for Walk<'_> {
     type Item = Visit;
 
     fn next(&mut self) -> Option<Visit> {
-        if let Some((id, origin)) = self.pending.take() {
-            if self.budget == 0 || self.tree.get(id).is_none() {
-                return None;
+        loop {
+            // Once the budget is spent nothing more is entered, but every
+            // fragment already entered is still left, so a consumer keeping
+            // a stack of its own stays balanced.
+            if let Some((id, origin)) = self.pending.take()
+                && self.budget > 0
+                && self.tree.get(id).is_some()
+            {
+                self.budget -= 1;
+                self.stack.push((id, origin, 0));
+                return Some(Visit::Enter(id, origin));
             }
-            self.budget -= 1;
-            self.stack.push((id, origin, 0));
-            return Some(Visit::Enter(id, origin));
-        }
-        let (id, origin, next) = self.stack.last_mut()?;
-        match self.tree.kids(*id).get(*next) {
-            Some(child) => {
-                *next += 1;
-                let at = Point {
-                    x: clamp_px(origin.x + child.offset.x),
-                    y: clamp_px(origin.y + child.offset.y),
-                };
-                self.pending = Some((child.fragment, at));
-                self.next()
-            }
-            None => {
-                let id = *id;
-                self.stack.pop();
-                Some(Visit::Leave(id))
+            let (id, origin, next) = self.stack.last_mut()?;
+            match self.tree.kids(*id).get(*next) {
+                Some(child) => {
+                    *next += 1;
+                    let at = Point {
+                        x: clamp_px(origin.x + child.offset.x),
+                        y: clamp_px(origin.y + child.offset.y),
+                    };
+                    self.pending = Some((child.fragment, at));
+                }
+                None => {
+                    let id = *id;
+                    self.stack.pop();
+                    return Some(Visit::Leave(id));
+                }
             }
         }
     }

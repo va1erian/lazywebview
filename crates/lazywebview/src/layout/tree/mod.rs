@@ -173,13 +173,14 @@ impl BoxTree {
     }
 
     /// Makes `child`, which must have no parent yet, the last child of
-    /// `parent`. Returns `false` (and does nothing) otherwise.
+    /// `parent`. Returns `false` (and does nothing) otherwise, or if
+    /// `parent` is inside `child`'s subtree, which would make a cycle.
     pub fn append(&mut self, parent: BoxId, child: BoxId) -> bool {
         let Some(last) = self.get(parent).map(|p| p.last_child) else {
             return false;
         };
         let fresh = self.get(child).is_some_and(|c| c.parent.is_none());
-        if !fresh || parent == child || self.root == Some(child) {
+        if !fresh || parent == child || self.root == Some(child) || self.is_inside(parent, child) {
             return false;
         }
         match last {
@@ -246,6 +247,37 @@ impl BoxTree {
             None => self.set_last(parent, Some(wrapper)),
         }
         true
+    }
+
+    /// Whether `ancestor` is a proper ancestor of `id`. Only a box with
+    /// children can be one, so the common case costs nothing; the walk is
+    /// capped at the box count in case the tree is already broken.
+    fn is_inside(&self, id: BoxId, ancestor: BoxId) -> bool {
+        if self.first_child(ancestor).is_none() {
+            return false;
+        }
+        std::iter::successors(self.parent(id), |&up| self.parent(up))
+            .take(self.boxes.len())
+            .any(|up| up == ancestor)
+    }
+
+    /// Cuts every box deeper than `max` (the root is at depth 1) out of
+    /// the tree. The builder bounds depth as it goes, but table fix-up
+    /// wraps boxes in anonymous ones and can push a subtree past it; layout
+    /// recurses per level, so the bound is restored before layout runs.
+    pub fn truncate_depth(&mut self, max: usize) {
+        let Some(root) = self.root else {
+            return;
+        };
+        let mut stack = vec![(root, 1)];
+        while let Some((id, depth)) = stack.pop() {
+            if depth >= max {
+                self.set_first(id, None);
+                self.set_last(id, None);
+                continue;
+            }
+            stack.extend(self.children(id).map(|child| (child, depth + 1)));
+        }
     }
 
     fn set_first(&mut self, parent: BoxId, child: Option<BoxId>) {

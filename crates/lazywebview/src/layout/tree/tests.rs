@@ -73,3 +73,47 @@ fn marker_text_round_trips() {
     assert_eq!(tree.marker_text(one), "1. ");
     assert_eq!(tree.marker_text(two), "\u{2022} ");
 }
+
+#[test]
+fn append_refuses_to_make_a_cycle() {
+    let mut tree = BoxTree::default();
+    let root = new_box(&mut tree, BoxKind::Block);
+    tree.set_root(root);
+    let detached = new_box(&mut tree, BoxKind::Block);
+    let inner = new_box(&mut tree, BoxKind::Block);
+    assert!(tree.append(detached, inner));
+    assert!(
+        !tree.append(inner, detached),
+        "a box inside its own subtree"
+    );
+    assert!(tree.append(root, detached));
+    assert_eq!(tree.parent(detached), Some(root));
+}
+
+fn depth_of(tree: &BoxTree) -> usize {
+    let mut deepest = 0;
+    let mut stack: Vec<(BoxId, usize)> = tree.root().map(|r| (r, 1)).into_iter().collect();
+    while let Some((id, depth)) = stack.pop() {
+        deepest = deepest.max(depth);
+        stack.extend(tree.children(id).map(|c| (c, depth + 1)));
+    }
+    deepest
+}
+
+#[test]
+fn truncate_depth_cuts_what_is_too_deep() {
+    let mut tree = BoxTree::default();
+    let root = new_box(&mut tree, BoxKind::Block);
+    tree.set_root(root);
+    let mut parent = root;
+    for _ in 0..9 {
+        let child = new_box(&mut tree, BoxKind::Block);
+        tree.append(parent, child);
+        parent = child;
+    }
+    assert_eq!(depth_of(&tree), 10);
+    tree.truncate_depth(4);
+    assert_eq!(depth_of(&tree), 4);
+    tree.truncate_depth(4);
+    assert_eq!(depth_of(&tree), 4);
+}

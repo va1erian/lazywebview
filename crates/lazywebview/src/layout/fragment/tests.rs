@@ -75,11 +75,20 @@ fn a_shared_fragment_cannot_blow_up_the_walk() {
         );
     }
     tree.set_root(at(0.0, 0.0, below));
-    let enters = tree
-        .walk()
-        .filter(|v| matches!(v, Visit::Enter(..)))
-        .count();
+    let mut enters = 0;
+    let mut open = 0i32;
+    for visit in tree.walk() {
+        match visit {
+            Visit::Enter(..) => {
+                enters += 1;
+                open += 1;
+            }
+            Visit::Leave(_) => open -= 1,
+        }
+        assert!(open >= 0, "a leave before its enter");
+    }
     assert!(enters <= tree.len());
+    assert_eq!(open, 0, "the walk left fragments open");
 }
 
 #[test]

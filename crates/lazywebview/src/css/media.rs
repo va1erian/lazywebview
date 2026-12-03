@@ -58,6 +58,11 @@ impl MediaQueryList {
 
 impl MediaQuery {
     pub fn matches(&self, environment: &MediaEnvironment) -> bool {
+        // A query with a feature the engine does not know is "not all"
+        // (Media Queries 4 §3.2), and `not` does not turn that into a match.
+        if self.features.contains(&MediaFeature::Unknown) {
+            return false;
+        }
         let type_matches = self.media_type != MediaType::Other;
         let features_match = self.features.iter().all(|f| f.matches(environment));
         (type_matches && features_match) != self.negated
@@ -120,6 +125,12 @@ mod tests {
         assert!(!dark.matches(&NARROW));
         dark.negated = true;
         assert!(dark.matches(&NARROW));
-        assert!(!query(MediaType::All, vec![MediaFeature::Unknown]).matches(&NARROW));
+        let mut unknown = query(MediaType::All, vec![MediaFeature::Unknown]);
+        assert!(!unknown.matches(&NARROW));
+        unknown.negated = true;
+        assert!(
+            !unknown.matches(&NARROW),
+            "`not` must not invert an unknown"
+        );
     }
 }

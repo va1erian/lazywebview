@@ -56,6 +56,7 @@ pub fn build(document: &Document, styles: &mut Styles) -> BoxTree {
         open.push(made);
     }
     crate::layout::table::fix_up(&mut tree, styles);
+    tree.truncate_depth(MAX_BOX_DEPTH);
     tree
 }
 

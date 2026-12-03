@@ -72,6 +72,10 @@ fn random_list(random: &mut Lcg) -> DisplayList {
             4 => {
                 builder.push(fill(rect(f32::NAN, r.y, r.width, r.height)));
             }
+            5 if depth < 6 => {
+                builder.push(push(rect(r.x, r.y, f32::INFINITY, r.height)));
+                depth += 1;
+            }
             _ => {
                 builder.push(fill(r));
             }
@@ -80,29 +84,35 @@ fn random_list(random: &mut Lcg) -> DisplayList {
     builder.build()
 }
 
-fn overlap(a: Rect, b: Rect) -> Option<Rect> {
-    let left = if a.x > b.x { a.x } else { b.x };
-    let top = if a.y > b.y { a.y } else { b.y };
-    let right = (a.x + a.width).min(b.x + b.width);
-    let bottom = (a.y + a.height).min(b.y + b.height);
-    (right > left && bottom > top).then(|| rect(left, top, right - left, bottom - top))
+/// The vertical span of `r`, or `None` if any of its numbers is not finite.
+fn rows(r: Rect) -> Option<(f32, f32)> {
+    let numbers = [r.x, r.y, r.width, r.height, r.y + r.height];
+    numbers
+        .iter()
+        .all(|n| n.is_finite())
+        .then_some((r.y, r.y + r.height))
 }
 
 /// The reference answer, computed the slow obvious way: an item is needed
-/// when its bounds, cut by every clip that encloses it, still overlap the
-/// band (an item no clip encloses is judged by its bounds alone). A pop is
+/// when the vertical span of its bounds, cut by the span of every clip that
+/// encloses it, is not empty and overlaps the band (an item no clip
+/// encloses is judged by its bounds alone). A rectangle that is not finite
+/// shows nothing, and neither does anything inside a clip like it. A pop is
 /// needed when its push is.
 fn needed(items: &[Item], top: f32, bottom: f32) -> Vec<usize> {
     let mut pushes: Vec<usize> = Vec::new();
     let mut out = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let shown = |bounds: Rect| {
-            let mut visible = Some(bounds);
+            let mut visible = rows(bounds);
             for &push in &pushes {
-                let clip = items[push].bounds();
-                visible = visible.zip(clip).and_then(|(v, c)| overlap(v, c));
+                let clip = items[push].bounds().and_then(rows);
+                visible = visible.zip(clip).and_then(|((t, b), (ct, cb))| {
+                    let (t, b) = (t.max(ct), b.min(cb));
+                    (t < b).then_some((t, b))
+                });
             }
-            visible.is_some_and(|v| v.y < bottom && v.y + v.height > top)
+            visible.is_some_and(|(t, b)| t < bottom && b > top)
         };
         match item {
             Item::PopClip => {
@@ -187,6 +197,26 @@ fn hidden_clips_hide_their_content() {
 }
 
 #[test]
+fn a_clip_that_is_not_finite_hides_its_content() {
+    let mut builder = DisplayListBuilder::new(Size::default());
+    builder.push(push(rect(0.0, f32::NAN, 100.0, 100.0)));
+    builder.push(fill(rect(0.0, 0.0, 100.0, 50.0)));
+    builder.push(Item::PopClip);
+    let list = builder.build();
+    assert_eq!(list.visible(-1000.0, 1000.0).count(), 0);
+}
+
+#[test]
+fn zero_width_content_in_a_clip_is_kept() {
+    let mut builder = DisplayListBuilder::new(Size::default());
+    builder.push(push(rect(0.0, 0.0, 100.0, 100.0)));
+    builder.push(fill(rect(200.0, 10.0, 0.0, 20.0)));
+    builder.push(Item::PopClip);
+    let list = builder.build();
+    assert_eq!(list.visible(0.0, 100.0).count(), 3);
+}
+
+#[test]
 fn the_builder_balances_clips() {
     let mut builder = DisplayListBuilder::new(Size::default());
     builder.push(Item::PopClip);
@@ -213,6 +243,17 @@ fn images_are_listed_once_and_remember_layout_use() {
     assert_eq!(list.images().len(), 2);
     assert!(list.images()[a as usize].affects_layout);
     assert!(!list.images()[b as usize].affects_layout);
+}
+
+#[test]
+fn a_link_on_many_lines_stores_its_href_once() {
+    let mut builder = DisplayListBuilder::new(Size::default());
+    builder.link(rect(0.0, 0.0, 100.0, 20.0), "https://a.example/");
+    builder.link(rect(0.0, 20.0, 40.0, 20.0), "https://a.example/");
+    let list = builder.build();
+    assert_eq!(list.links().len(), 2);
+    assert_eq!(list.links()[0].href, list.links()[1].href);
+    assert_eq!(list.text(&list.links()[1].href), "https://a.example/");
 }
 
 #[test]

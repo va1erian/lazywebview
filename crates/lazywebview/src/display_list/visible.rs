@@ -2,11 +2,12 @@
 //!
 //! Paint order is not top-to-bottom (CSS 2.1 appendix E paints every block
 //! background before any text), so no contiguous slice of the list fits a
-//! band. Instead each item gets its **visible extent** once per layout: its
-//! bounds intersected with the rectangles of every clip around it, an empty
-//! extent if the clips hide it entirely. A `PushClip`'s extent is its own
-//! clipped rectangle and its `PopClip` gets the same, and an item inside a
-//! clip has an extent within the clip's. So "emit what intersects the band"
+//! band. Instead each item gets its **visible extent** once per layout: the
+//! vertical span of its bounds cut by the spans of every clip around it, an
+//! empty extent if the clips hide it entirely (or its rectangle is not
+//! finite). A `PushClip`'s extent is its own clipped span and its `PopClip`
+//! gets the same, and an item inside a clip has an extent within the
+//! clip's. So "emit what intersects the band"
 //! emits a pop exactly when it emits the push, and never emits an item
 //! without the pushes around it: balanced by construction, with no clip
 //! stack to rebuild at the start of a band.
@@ -59,25 +60,20 @@ impl CullIndex {
     /// Builds the index of `items`, whose clips must be balanced (the
     /// builder sees to it).
     pub(super) fn new(items: &[Item]) -> Self {
-        let mut clips: Vec<Option<Rect>> = Vec::new();
+        // The visible extent of each open clip; `None` when it shows nothing.
+        let mut clips: Vec<Option<Extent>> = Vec::new();
         let mut extents = Vec::with_capacity(items.len());
         for item in items {
-            let around = clips.last().copied().flatten();
-            let extent = match item {
-                Item::PopClip => {
-                    let own = clips.pop().flatten();
-                    own.map_or(Extent::EMPTY, extent_of)
-                }
+            let shown = match item {
+                Item::PopClip => clips.pop().flatten(),
                 Item::PushClip { rect, .. } => {
-                    let own = clip(Some(*rect), around, clips.is_empty());
-                    clips.push(own);
-                    own.map_or(Extent::EMPTY, extent_of)
+                    let shown = through(&clips, span(*rect));
+                    clips.push(shown);
+                    shown
                 }
-                other => {
-                    clip(other.bounds(), around, clips.is_empty()).map_or(Extent::EMPTY, extent_of)
-                }
+                other => through(&clips, other.bounds().and_then(span)),
             };
-            extents.push(extent);
+            extents.push(shown.unwrap_or(Extent::EMPTY));
         }
         let chunks = extents
             .chunks(CHUNK)
@@ -90,38 +86,37 @@ impl CullIndex {
     }
 }
 
-/// `bounds` as seen through the clip `around` (`None` with `unclipped`
-/// means no clip at all; `None` otherwise means everything is clipped away).
-fn clip(bounds: Option<Rect>, around: Option<Rect>, unclipped: bool) -> Option<Rect> {
-    let bounds = bounds?;
-    if unclipped {
-        return Some(bounds);
-    }
-    intersect(bounds, around?)
-}
-
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
-    let x = a.x.max(b.x);
-    let y = a.y.max(b.y);
-    let right = (a.x + a.width).min(b.x + b.width);
-    let bottom = (a.y + a.height).min(b.y + b.height);
-    if right > x && bottom > y {
-        Some(Rect {
-            x,
-            y,
-            width: right - x,
-            height: bottom - y,
-        })
-    } else {
-        None
+/// What of `extent` the innermost open clip lets through. Culling is
+/// vertical only (a viewport is a horizontal band of the page), so a clip
+/// cuts the extent from above and below; one that leaves nothing hides it.
+fn through(clips: &[Option<Extent>], extent: Option<Extent>) -> Option<Extent> {
+    let extent = extent?;
+    match clips.last() {
+        None => Some(extent),
+        Some(clip) => {
+            let clip = (*clip)?;
+            let cut = Extent {
+                top: extent.top.max(clip.top),
+                bottom: extent.bottom.min(clip.bottom),
+            };
+            (cut.top < cut.bottom).then_some(cut)
+        }
     }
 }
 
-fn extent_of(rect: Rect) -> Extent {
-    Extent {
+/// The vertical extent of `rect`, or `None` if it has a number that is not
+/// finite: such an item can be drawn nowhere sensible, and calling it
+/// hidden (with everything a clip like it encloses) keeps the rules above
+/// exact.
+fn span(rect: Rect) -> Option<Extent> {
+    let finite = [rect.x, rect.y, rect.width, rect.height]
+        .iter()
+        .all(|n| n.is_finite());
+    let bottom = rect.y + rect.height;
+    (finite && bottom.is_finite()).then_some(Extent {
         top: rect.y,
-        bottom: rect.y + rect.height,
-    }
+        bottom,
+    })
 }
 
 /// The items of one band, from [`DisplayList::visible`](super::DisplayList::visible).

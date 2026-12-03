@@ -98,6 +98,8 @@ fn margin(computed: LengthAuto, used: Option<f32>) -> Value {
 fn serialise(length: LengthPercentage) -> String {
     if length.px == 0.0 {
         format!("{}%", length.percent)
+    } else if length.px < 0.0 {
+        format!("calc({}% - {}px)", length.percent, -length.px)
     } else {
         format!("calc({}% + {}px)", length.percent, length.px)
     }
@@ -123,4 +125,17 @@ fn vertical_align(value: VerticalAlign) -> Value {
         VerticalAlign::Px(px) => return Value::Px(px),
     };
     Value::Keyword(word.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentages_with_lengths_serialise_as_chrome_writes_them() {
+        let length = |percent, px| LengthPercentage { px, percent };
+        assert_eq!(serialise(length(50.0, 0.0)), "50%");
+        assert_eq!(serialise(length(50.0, 20.0)), "calc(50% + 20px)");
+        assert_eq!(serialise(length(50.0, -20.0)), "calc(50% - 20px)");
+    }
 }

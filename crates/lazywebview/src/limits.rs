@@ -100,7 +100,8 @@ pub fn clamp_px(value: f32) -> f32 {
 /// become `max`, as the HTML spec says for `colspan`. (`rowspan="0"` means
 /// "to the end of the row group"; the table code resolves that first.)
 pub fn clamp_span(value: u32, max: u32) -> u32 {
-    value.clamp(1, max)
+    // Not `clamp`, which panics when `max` is 0.
+    value.max(1).min(max.max(1))
 }
 
 #[cfg(test)]
@@ -135,5 +136,7 @@ mod tests {
         assert_eq!(clamp_span(5, MAX_COLSPAN), 5);
         assert_eq!(clamp_span(u32::MAX, MAX_COLSPAN), MAX_COLSPAN);
         assert_eq!(clamp_span(70_000, MAX_ROWSPAN), MAX_ROWSPAN);
+        assert_eq!(clamp_span(0, 0), 1);
+        assert_eq!(clamp_span(9, 0), 1);
     }
 }

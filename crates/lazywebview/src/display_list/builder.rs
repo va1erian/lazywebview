@@ -12,6 +12,9 @@ use crate::geom::{Rect, Size};
 pub struct DisplayListBuilder {
     list: DisplayList,
     image_index: HashMap<String, u32>,
+    /// Where each href is stored, so a link split over many lines (or
+    /// repeated down a mail) stores its text once.
+    href_index: HashMap<String, Range<u32>>,
     /// Clips pushed and not yet popped.
     open_clips: usize,
 }
@@ -25,6 +28,7 @@ impl DisplayListBuilder {
                 ..DisplayList::default()
             },
             image_index: HashMap::new(),
+            href_index: HashMap::new(),
             open_clips: 0,
         }
     }
@@ -70,7 +74,14 @@ impl DisplayListBuilder {
 
     /// Adds a link rectangle.
     pub fn link(&mut self, rect: Rect, href: &str) {
-        let href = self.push_str(href);
+        let href = match self.href_index.get(href) {
+            Some(range) => range.clone(),
+            None => {
+                let range = self.push_str(href);
+                self.href_index.insert(href.to_owned(), range.clone());
+                range
+            }
+        };
         self.list.links.push(Link { rect, href });
     }
 
