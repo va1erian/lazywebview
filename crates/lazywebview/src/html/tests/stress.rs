@@ -211,3 +211,20 @@ fn stale_formatting_entries_at_the_depth_limit_cost_nothing_per_token() {
     html.push_str(&"x<span></span>".repeat(40_000));
     assert_well_formed(&parse(&html));
 }
+
+#[test]
+fn tables_and_raw_text_at_the_depth_limit_stay_in_place() {
+    let deep = "<div>".repeat(MAX_DOM_DEPTH - 3);
+    let table = serialize(&parse(&format!(
+        "{deep}<table><td>CELL</td></table><p>after"
+    )));
+    assert!(
+        table.contains("\"CELL\"") && table.contains("\"after\""),
+        "{table}"
+    );
+    assert!(table.starts_with("html{head{} body{div{"), "{table}");
+    let script = serialize(&parse(&format!(
+        "{deep}<div><div><div><script>X</script><p>y"
+    )));
+    assert!(script.contains("script{\"X\"}"), "{script}");
+}

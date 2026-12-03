@@ -2,7 +2,7 @@
 //! inserted (including foster parenting).
 
 use super::format::MAX_CLONED_ATTRIBUTE_BYTES;
-use super::{Builder, Open, Start};
+use super::{Builder, Insertion, Open, Start};
 use crate::dom::{Attribute, LocalName, Namespace, NodeId, known};
 use crate::limits::MAX_DOM_DEPTH;
 
@@ -307,7 +307,9 @@ impl Builder<'_> {
     /// Where a node goes. Once [`MAX_DOM_DEPTH`] elements are open, nothing
     /// nests deeper: it is attached as a sibling of the deepest one.
     pub(super) fn insertion_point(&self) -> (NodeId, Option<NodeId>) {
-        let target = if self.stack.len() >= MAX_DOM_DEPTH {
+        // The content of a raw text element opened past the limit (see
+        // `open_text_element`) belongs inside it.
+        let target = if self.stack.len() >= MAX_DOM_DEPTH && self.mode != Insertion::Text {
             self.stack.get(MAX_DOM_DEPTH - 2)
         } else {
             self.stack.last()
@@ -327,6 +329,7 @@ impl Builder<'_> {
         attributes: Vec<Attribute>,
     ) -> Option<Open> {
         let id = self.doc.create_element(name, namespace, attributes)?;
+        self.text_before_comment = None;
         let (parent, before) = self.insertion_point();
         self.doc.insert_before(parent, id, before);
         Some(Open {

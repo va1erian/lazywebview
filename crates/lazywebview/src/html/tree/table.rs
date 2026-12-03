@@ -61,8 +61,9 @@ impl Builder<'_> {
                 }
                 known::COL => {
                     self.clear_back_to(&TABLE_CONTEXT);
-                    self.insert_implied(known::COLGROUP);
-                    self.reprocess(Insertion::InColumnGroup, Tok::Start(start));
+                    if self.insert_implied(known::COLGROUP).is_some() {
+                        self.reprocess(Insertion::InColumnGroup, Tok::Start(start));
+                    }
                 }
                 name if is_table_section(name) => {
                     self.clear_back_to(&TABLE_CONTEXT);
@@ -72,8 +73,9 @@ impl Builder<'_> {
                 }
                 known::TD | known::TH | known::TR => {
                     self.clear_back_to(&TABLE_CONTEXT);
-                    self.insert_implied(known::TBODY);
-                    self.reprocess(Insertion::InTableBody, Tok::Start(start));
+                    if self.insert_implied(known::TBODY).is_some() {
+                        self.reprocess(Insertion::InTableBody, Tok::Start(start));
+                    }
                 }
                 known::TABLE => {
                     if self.close_table() {
@@ -243,8 +245,9 @@ impl Builder<'_> {
             }
             Tok::Start(start) if is_cell(start.name) => {
                 self.clear_back_to(&TABLE_BODY_CONTEXT);
-                self.insert_implied(known::TR);
-                self.reprocess(Insertion::InRow, Tok::Start(start));
+                if self.insert_implied(known::TR).is_some() {
+                    self.reprocess(Insertion::InRow, Tok::Start(start));
+                }
             }
             Tok::End(name) if is_table_section(name) => {
                 if self.has_in_scope(Scope::Table, name) {

@@ -135,7 +135,7 @@ impl Builder<'_> {
             Tok::Doctype(_) => {}
             Tok::Start(start) => self.after_head_start(start),
             Tok::End(name) if name == known::TEMPLATE => self.template_end(),
-            Tok::End(name) if !closes_implied_parts(name) => {}
+            Tok::End(name) if name == known::HEAD || !closes_implied_parts(name) => {}
             token => {
                 self.insert_implied(known::BODY);
                 self.reprocess(Insertion::InBody, token);

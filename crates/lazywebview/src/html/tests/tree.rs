@@ -333,3 +333,11 @@ fn nesting_deeper_than_the_limit_is_attached_beside_the_parent() {
     super::assert_well_formed(&document);
     assert!(document.len() > crate::limits::MAX_DOM_DEPTH);
 }
+
+#[test]
+fn a_second_head_end_tag_is_ignored() {
+    assert_eq!(
+        dump("<html><head></head>\n</head>\n<body>x"),
+        "html{head{} \"\n\n\" body{\"x\"}}"
+    );
+}
