@@ -223,7 +223,7 @@ fn copied_text_puts_a_tab_between_cells_and_a_newline_between_rows() {
     let plain = page.style(|_| {});
     let row = page.display(Display::TableRow);
     let cell = page.display(Display::TableCell);
-    let mut cell_with = |page: &mut TestPage, string: &str| {
+    let cell_with = |page: &mut TestPage, string: &str| {
         let text = page.text(plain, string);
         let line = page.line(plain, 32.0, false, &[at(0.0, 0.0, text)]);
         page.boxed(None, cell, (32.0, 16.0), &[at(0.0, 0.0, line)])

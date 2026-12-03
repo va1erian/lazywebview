@@ -80,18 +80,18 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Line {
+enum Stroke {
     Underline,
     Overline,
     LineThrough,
 }
 
 /// Where a line's top edge is, given the text's rectangle and baseline.
-fn line_top(line: Line, text: Rect, baseline: f32, size: f32, thickness: f32) -> f32 {
+fn line_top(line: Stroke, text: Rect, baseline: f32, size: f32, thickness: f32) -> f32 {
     match line {
-        Line::Underline => baseline.round() + (size * UNDERLINE_OFFSET).round().max(1.0),
-        Line::Overline => text.y.round() - thickness,
-        Line::LineThrough => {
+        Stroke::Underline => baseline.round() + (size * UNDERLINE_OFFSET).round().max(1.0),
+        Stroke::Overline => text.y.round() - thickness,
+        Stroke::LineThrough => {
             (baseline - (baseline - text.y) * LINE_THROUGH_HEIGHT - thickness / 2.0).round()
         }
     }
@@ -110,13 +110,13 @@ fn paint_lines(
 ) {
     let thickness = (size * THICKNESS).floor().max(1.0);
     let wanted = [
-        (Line::Underline, lines.underline),
-        (Line::Overline, lines.overline),
-        (Line::LineThrough, lines.line_through),
+        (Stroke::Underline, lines.underline),
+        (Stroke::Overline, lines.overline),
+        (Stroke::LineThrough, lines.line_through),
     ];
     for (line, color) in wanted {
         let shown = color.map(|color| faded(color, opacity)).filter(|c| c.a > 0);
-        let Some(color) = shown.filter(|_| (line == Line::LineThrough) == in_front) else {
+        let Some(color) = shown.filter(|_| (line == Stroke::LineThrough) == in_front) else {
             continue;
         };
         painter.push(Item::Rect {

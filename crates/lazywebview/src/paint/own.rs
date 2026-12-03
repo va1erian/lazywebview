@@ -4,6 +4,7 @@ use super::background::{self, Area};
 use super::border;
 use super::geometry::BoxGeometry;
 use super::painter::Painter;
+use super::scene::Node;
 use super::table;
 use crate::style::Display;
 use crate::style::Visibility;
@@ -39,13 +40,25 @@ pub(super) fn paint(painter: &mut Painter<'_>, index: usize) {
     }
 }
 
+/// Whether the box draws anything of its own: most blocks of a mail do not,
+/// and need no geometry worked out.
+fn has_decoration(node: &Node<'_>) -> bool {
+    let border = node.edges().border;
+    node.style.background_color.a > 0
+        || node.style.background_image.is_some()
+        || border.top > 0.0
+        || border.right > 0.0
+        || border.bottom > 0.0
+        || border.left > 0.0
+}
+
 /// The background and border of node `index`, whatever it is.
 pub(super) fn decorate(painter: &mut Painter<'_>, index: usize) {
     let scene = painter.scene;
     let Some(node) = scene.node(index) else {
         return;
     };
-    if node.style.inherited.visibility != Visibility::Visible {
+    if node.style.inherited.visibility != Visibility::Visible || !has_decoration(node) {
         return;
     }
     let geometry = BoxGeometry::of(node);
