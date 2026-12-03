@@ -121,3 +121,124 @@ pub(super) fn mode(doctype: &DoctypeToken) -> QuirksMode {
         QuirksMode::NoQuirks
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::html::parse;
+
+    fn doctype(public_id: Option<&str>, system_id: Option<&str>) -> DoctypeToken {
+        DoctypeToken {
+            name: Some("html".into()),
+            public_id: public_id.map(Into::into),
+            system_id: system_id.map(Into::into),
+            force_quirks: false,
+        }
+    }
+
+    #[test]
+    fn a_plain_doctype_is_standards_mode() {
+        assert_eq!(mode(&doctype(None, None)), QuirksMode::NoQuirks);
+        let strict = doctype(
+            Some("-//W3C//DTD HTML 4.01//EN"),
+            Some("http://www.w3.org/TR/html4/strict.dtd"),
+        );
+        assert_eq!(mode(&strict), QuirksMode::NoQuirks);
+        let xhtml_strict = doctype(Some("-//W3C//DTD XHTML 1.0 Strict//EN"), Some("x"));
+        assert_eq!(mode(&xhtml_strict), QuirksMode::NoQuirks);
+    }
+
+    #[test]
+    fn xhtml_transitional_and_frameset_are_limited_quirks() {
+        for id in [
+            "-//W3C//DTD XHTML 1.0 Transitional//EN",
+            "-//W3C//DTD XHTML 1.0 Frameset//EN",
+        ] {
+            let system = Some("http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd");
+            assert_eq!(mode(&doctype(Some(id), system)), QuirksMode::LimitedQuirks);
+            assert_eq!(mode(&doctype(Some(id), None)), QuirksMode::LimitedQuirks);
+        }
+    }
+
+    #[test]
+    fn html_4_01_transitional_depends_on_the_system_identifier() {
+        let id = Some("-//W3C//DTD HTML 4.01 Transitional//EN");
+        assert_eq!(mode(&doctype(id, None)), QuirksMode::Quirks);
+        let url = Some("http://www.w3.org/TR/html4/loose.dtd");
+        assert_eq!(mode(&doctype(id, url)), QuirksMode::LimitedQuirks);
+    }
+
+    #[test]
+    fn every_listed_public_identifier_is_quirks_mode() {
+        for &prefix in QUIRKY_PUBLIC_PREFIXES {
+            let lower = prefix.to_ascii_lowercase();
+            for id in [prefix.to_owned(), format!("{prefix}x"), lower] {
+                let system = Some("http://example.test/x.dtd");
+                assert_eq!(
+                    mode(&doctype(Some(&id), system)),
+                    QuirksMode::Quirks,
+                    "{id}"
+                );
+            }
+        }
+        for &id in QUIRKY_PUBLIC_IDS {
+            assert_eq!(mode(&doctype(Some(id), None)), QuirksMode::Quirks, "{id}");
+        }
+        assert_eq!(
+            mode(&doctype(
+                Some("-//W3O//DTD W3 HTML Strict 3.0//EN//x"),
+                None
+            )),
+            QuirksMode::NoQuirks
+        );
+    }
+
+    #[test]
+    fn the_ibm_system_identifier_is_quirks_mode() {
+        let system = Some("HTTP://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd");
+        assert_eq!(mode(&doctype(None, system)), QuirksMode::Quirks);
+    }
+
+    #[test]
+    fn a_missing_or_other_name_forces_quirks_mode() {
+        let mut token = doctype(None, None);
+        token.name = None;
+        assert_eq!(mode(&token), QuirksMode::Quirks);
+        token.name = Some("foo".into());
+        assert_eq!(mode(&token), QuirksMode::Quirks);
+    }
+
+    #[test]
+    fn the_parser_stores_the_mode_and_the_doctype_as_written() {
+        let document = parse(
+            "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" 'http://x/y.dtd'><p>",
+        );
+        assert_eq!(document.quirks_mode, QuirksMode::LimitedQuirks);
+        let doctype = document.doctype.unwrap_or_default();
+        assert_eq!(doctype.name, "html");
+        assert_eq!(doctype.public_id, "-//W3C//DTD XHTML 1.0 Transitional//EN");
+        assert_eq!(doctype.system_id, "http://x/y.dtd");
+    }
+
+    #[test]
+    fn no_doctype_is_quirks_mode_and_a_late_one_is_ignored() {
+        for html in ["<p>x", "", "<p><!DOCTYPE html>", "<!-- c --><p>"] {
+            let document = parse(html);
+            assert_eq!(document.quirks_mode, QuirksMode::Quirks, "{html}");
+            assert!(document.doctype.is_none(), "{html}");
+        }
+        assert_eq!(parse("<!DOCTYPE html>").quirks_mode, QuirksMode::NoQuirks);
+    }
+
+    #[test]
+    fn a_broken_doctype_forces_quirks_mode() {
+        for html in [
+            "<!DOCTYPE html",
+            "<!DOCTYPE html bogus>",
+            "<!DOCTYPE>",
+            "<!DOCTYPE html PUBLIC>",
+        ] {
+            assert_eq!(parse(html).quirks_mode, QuirksMode::Quirks, "{html}");
+        }
+    }
+}

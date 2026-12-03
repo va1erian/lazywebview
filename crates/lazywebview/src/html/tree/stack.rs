@@ -295,20 +295,18 @@ impl Builder<'_> {
         }
     }
 
+    /// Where a node goes. Once [`MAX_DOM_DEPTH`] elements are open, nothing
+    /// nests deeper: it is attached as a sibling of the deepest one.
     pub(super) fn insertion_point(&self) -> (NodeId, Option<NodeId>) {
-        let (parent, before) = match self.current() {
-            Some(current) => self.location_in(current),
-            None => (self.doc.root(), None),
+        let target = if self.stack.len() >= MAX_DOM_DEPTH {
+            self.stack.get(MAX_DOM_DEPTH - 2)
+        } else {
+            self.stack.last()
         };
-        // Blink attaches what would go deeper than the limit beside the
-        // current node, so the tree stays shallow whatever the page does.
-        if before.is_none()
-            && self.stack.len() > MAX_DOM_DEPTH
-            && let Some(grandparent) = self.doc.parent(parent)
-        {
-            return (grandparent, None);
+        match target {
+            Some(target) => self.location_in(*target),
+            None => (self.doc.root(), None),
         }
-        (parent, before)
     }
 
     /// Creates an element and inserts it at the appropriate place without
@@ -329,7 +327,10 @@ impl Builder<'_> {
         })
     }
 
-    /// Inserts and pushes an element.
+    /// Inserts and pushes an element; `None` when the document is full or
+    /// the stack is at [`MAX_DOM_DEPTH`], in which case an element that
+    /// could not be opened is still inserted, as a leaf, so scans of the
+    /// stack (which the page controls the length of) stay bounded.
     pub(super) fn insert_element(
         &mut self,
         name: LocalName,
@@ -337,6 +338,9 @@ impl Builder<'_> {
         attributes: Vec<Attribute>,
     ) -> Option<Open> {
         let node = self.create_and_insert(name, namespace, attributes)?;
+        if self.stack.len() >= MAX_DOM_DEPTH {
+            return None;
+        }
         self.stack.push(node);
         Some(node)
     }
