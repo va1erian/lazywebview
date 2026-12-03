@@ -100,7 +100,7 @@ pub(super) fn content(
                 continue;
             }
             BoxKind::Block if !establishes_formatting_context(style) => {
-                let at = clearance(style, cursor, floats, container);
+                let at = clearance(cx, child, style, cursor, floats, container);
                 let above = at.map_or_else(|| cursor.above(), cleared_above);
                 let flowed = in_flow(cx, child, container, above, floats, kids);
                 let y = match at {
@@ -143,6 +143,8 @@ fn top_margin(style: &ComputedStyle, container: &Container) -> f32 {
 /// it would otherwise be (§9.5.2): its border-box top, in formatting-context
 /// coordinates. `None` when it has no clearance.
 fn clearance(
+    cx: &LayoutContext<'_>,
+    id: BoxId,
     style: &ComputedStyle,
     cursor: &Cursor,
     floats: &FloatContext,
@@ -152,9 +154,48 @@ fn clearance(
         return None;
     }
     let above = cursor.above();
-    let hypothetical = above.resolved(above.strut.join(Strut::of(top_margin(style, container))));
+    let base = container.frame.content_width();
+    let own = Strut::of(top_margin(style, container)).join(leading_margins(cx, id, base));
+    let hypothetical = above.resolved(above.strut.join(own));
     let cleared = floats.clear(style.clear, hypothetical);
     (cleared > hypothetical).then_some(cleared)
+}
+
+/// The top margins that would collapse into `id`'s through its open top:
+/// its first in-flow child's, that child's first child's, and so on, read
+/// from styles without laying anything out. Percentages resolve against
+/// `base`, an approximation below the first level; a first child that
+/// would collapse through ends the walk early.
+pub(super) fn leading_margins(cx: &LayoutContext<'_>, id: BoxId, base: f32) -> Strut {
+    let (boxes, styles) = (cx.boxes, cx.styles);
+    let mut strut = Strut::default();
+    let mut parent = id;
+    while let Some(parent_box) = boxes.get(parent) {
+        let style = styles.get(parent_box.style);
+        let open = sizing::border(style).top == 0.0 && sizing::padding(style, base).top == 0.0;
+        let contained = parent_box.kind != BoxKind::Block || establishes_formatting_context(style);
+        if parent_box.inline_content || !open || contained {
+            break;
+        }
+        let first = boxes.children(parent).find(|&child| {
+            boxes.get(child).is_some_and(|b| {
+                !matches!(b.kind, BoxKind::Marker(_)) && styles.get(b.style).float == Float::None
+            })
+        });
+        let Some((child, child_box)) = first.and_then(|c| Some((c, boxes.get(c)?))) else {
+            break;
+        };
+        let child_style = styles.get(child_box.style);
+        if child_style.clear != Clear::None {
+            break;
+        }
+        strut = strut.join(Strut::of(sizing::length_or_zero(
+            child_style.margin.top,
+            base,
+        )));
+        parent = child;
+    }
+    strut
 }
 
 /// Lays out the in-flow block `id`, which does not establish a formatting
@@ -340,7 +381,7 @@ fn independent(
     kids: &mut Vec<Child>,
 ) -> (f32, Option<Baselines>) {
     let width = container.frame.content_width();
-    let cleared = clearance(style, cursor, floats, container);
+    let cleared = clearance(cx, id, style, cursor, floats, container);
     let top = cleared.unwrap_or_else(|| {
         let above = cursor.above();
         above.resolved(above.strut.join(Strut::of(top_margin(style, container))))

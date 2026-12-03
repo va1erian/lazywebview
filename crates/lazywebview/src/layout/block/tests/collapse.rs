@@ -2,7 +2,8 @@
 
 use crate::dom::{NodeId, known};
 use crate::geom::Edges;
-use crate::layout::block::fixture::{Page, px, sides};
+use crate::layout::block::fixture::{Page, TestHost, box_of, px, sides};
+use crate::layout::block::flow::leading_margins;
 use crate::style::Overflow;
 use crate::style::computed::LengthAuto;
 
@@ -135,4 +136,24 @@ fn a_container_wider_than_the_root_does_not_narrow_its_formatting_contexts() {
     });
     let laid = page.lay_out(480.0);
     laid.assert_box(clipped, [8.0, 8.0, 600.0, 16.0]);
+}
+
+/// Clearance compares the floats with where a cleared box would be with
+/// every margin that collapses into its top, its descendants' included.
+#[test]
+fn margins_collapsing_into_an_open_top_are_found_without_layout() {
+    let mut page = page();
+    let body = page.body;
+    let open = page.element(body, known::DIV, |_| {});
+    let middle = block(&mut page, open, 30.0, 0.0, 16.0);
+    page.restyle(middle, |s| s.height = LengthAuto::Auto);
+    block(&mut page, middle, 50.0, 0.0, 16.0);
+    let padded = page.element(body, known::DIV, |s| {
+        s.padding.top = crate::style::computed::LengthPercentage::px(1.0);
+    });
+    block(&mut page, padded, 40.0, 0.0, 16.0);
+    let margins = page.with_context(&mut TestHost::default(), |cx| {
+        [open, padded].map(|node| leading_margins(cx, box_of(cx.boxes, node), 800.0).resolve())
+    });
+    assert_eq!(margins, [50.0, 0.0]);
 }

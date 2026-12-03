@@ -103,7 +103,8 @@ fn numbering(document: &Document, styles: &Styles, list: NodeId) -> (i64, i64) {
 }
 
 /// The list items `list` owns: those with no nearer list around them, and
-/// a box (`display: none` hides an item and what is in it).
+/// a block box (`display: none` hides an item and what is in it; an `img`
+/// or `br` is never one).
 fn items(document: &Document, styles: &Styles, list: NodeId) -> usize {
     let mut count = 0;
     let mut walk = document.traverse(list);
@@ -115,7 +116,10 @@ fn items(document: &Document, styles: &Styles, list: NodeId) -> usize {
             continue;
         }
         let display = styles.of(node).map(|style| styles.get(style).display);
-        if is_list(document, node) || matches!(display, None | Some(Display::None)) {
+        let never_items = document
+            .element(node)
+            .is_some_and(|e| e.is_html(known::IMG) || e.is_html(known::BR));
+        if never_items || is_list(document, node) || matches!(display, None | Some(Display::None)) {
             walk.skip_subtree();
         } else if display == Some(Display::ListItem) {
             count += 1;
@@ -181,11 +185,13 @@ mod tests {
         page.element(list, known::LI, |s| s.display = Display::None);
         let nested = page.element(list, known::UL, |_| {});
         page.element(nested, known::LI, |_| {});
+        page.element(list, known::IMG, |s| s.display = Display::ListItem);
         let last = page.element(list, known::LI, |_| {});
         let styles = page.styles();
         let mut counters = Counters::default();
         let document = &page.document;
         let ordinals = [first, last].map(|item| counters.ordinal(document, &styles, item));
+        assert_eq!(items(document, &styles, list), 2);
         assert_eq!(ordinals, [2, 1]);
     }
 

@@ -97,7 +97,8 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let style = styles.get(style_id);
     let extras = frame.vertical_extras();
     let fill = quirks_fill(cx, id, space.containing_height, &frame);
-    let containing_height = if is_cell(cx, id) {
+    let cell = is_cell_in_row(cx, id);
+    let containing_height = if cell {
         space
             .containing_height
             .map(|height| clamp_px(height - extras).max(0.0))
@@ -119,7 +120,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     // floats (§10.6.7).
     let content =
         clamp_px(cursor.content_bottom() + cursor.pending().resolve()).max(floats.bottom());
-    let height = if is_cell(cx, id) {
+    let height = if cell {
         // A cell is as tall as its row (C3's second pass) and at least its
         // own `height`, which in a table is a minimum.
         let own = sizing::definite_height(style, None, extras).unwrap_or(0.0);
@@ -164,10 +165,13 @@ fn establishes_formatting_context(style: &ComputedStyle) -> bool {
         )
 }
 
-fn is_cell(cx: &LayoutContext<'_>, id: BoxId) -> bool {
-    cx.boxes
-        .get(id)
-        .is_some_and(|b| b.kind == BoxKind::TableCell)
+/// Whether `id` is a cell in a row, whose containing height C3 sets to
+/// the row's. A cell anywhere else (before C3's fix-up wraps it) is sized
+/// like a block.
+fn is_cell_in_row(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+    let kind = |id| cx.boxes.get(id).map(|b| b.kind);
+    kind(id) == Some(BoxKind::TableCell)
+        && cx.boxes.parent(id).and_then(kind) == Some(BoxKind::TableRow)
 }
 
 /// What percentage heights of `id`'s children resolve against: its
