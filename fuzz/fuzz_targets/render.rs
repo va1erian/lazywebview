@@ -16,10 +16,19 @@ fuzz_target!(|data: &[u8]| {
     let width = WIDTHS[usize::from(first) % WIDTHS.len()];
     // libFuzzer runs on the process's main thread, whose stack is smaller
     // than the one `render` documents it needs.
-    let worker = std::thread::Builder::new().stack_size(RENDER_STACK_BYTES).spawn(move || {
-        let page = lazywebview::render(&html, &mut TrivialHost, &RenderOptions::new(width, 800.0));
-        fuzz::check_list(&page.list, Size { width, height: 800.0 })
-    });
+    let worker = std::thread::Builder::new()
+        .stack_size(RENDER_STACK_BYTES)
+        .spawn(move || {
+            let page =
+                lazywebview::render(&html, &mut TrivialHost, &RenderOptions::new(width, 800.0));
+            fuzz::check_list(
+                &page.list,
+                Size {
+                    width,
+                    height: 800.0,
+                },
+            )
+        });
     match worker.map(|w| w.join()) {
         Ok(Ok(Ok(()))) => {}
         Ok(Ok(Err(why))) => panic!("display list invariant broken: {why}"),
