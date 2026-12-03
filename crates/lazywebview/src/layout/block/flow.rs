@@ -101,17 +101,12 @@ pub(super) fn content(
             }
             BoxKind::Block if !establishes_formatting_context(style) => {
                 let at = clearance(style, cursor, floats, container);
-                let above = at.map_or_else(
-                    || cursor.above(),
-                    |at| cleared_above(at, top_margin(style, container)),
-                );
+                let above = at.map_or_else(|| cursor.above(), cleared_above);
                 let flowed = in_flow(cx, child, container, above, floats, kids);
                 let y = match at {
-                    Some(_) => cursor.place_cleared(
-                        above.resolved(flowed.placed.top),
-                        flowed.placed.height,
-                        flowed.placed.bottom,
-                    ),
+                    Some(at) => {
+                        cursor.place_cleared(at, flowed.placed.height, flowed.placed.bottom)
+                    }
                     None => cursor.place(flowed.placed),
                 };
                 kids.push(Child {
@@ -130,12 +125,13 @@ pub(super) fn content(
     baselines.get()
 }
 
-/// The pending margins replaced by clearance: the child's border box,
-/// below its own top margin `margin`, starts at the cleared position `at`.
-fn cleared_above(at: f32, margin: f32) -> Above {
+/// The pending margins replaced by clearance: the child's border box
+/// starts at the cleared position `at`.
+fn cleared_above(at: f32) -> Above {
     Above {
         strut: Strut::default(),
-        edge: clamp_px(at - margin),
+        edge: at,
+        pin: Some(at),
     }
 }
 
@@ -265,7 +261,8 @@ fn finish(
     let content = cursor.content_bottom();
     let open_height = height_of(content);
     let auto = sizing::definite_height(style, containing_height, extras).is_none();
-    let bottom_open = !bottom_closed && auto && open_height == clamp_px(content + extras);
+    // Open only if nothing (min-height, the quirks fill) made it taller.
+    let bottom_open = !bottom_closed && auto && open_height == clamp_px(content.max(0.0) + extras);
     let (height, bottom) = if bottom_open {
         (open_height, cursor.pending().join(own_bottom))
     } else {

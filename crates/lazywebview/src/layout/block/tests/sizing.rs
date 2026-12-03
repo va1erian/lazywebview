@@ -202,3 +202,26 @@ fn hostile_lengths_give_finite_non_negative_sizes() {
     let height = sizing::used_height(&style, Some(f32::INFINITY), f32::NAN, f32::INFINITY);
     assert!(height.is_finite() && height >= 0.0);
 }
+
+/// A cell is as tall as the row C3 gives it in `containing_height`, and
+/// at least its own `height`.
+#[test]
+fn a_cell_is_as_tall_as_its_row_and_at_least_its_height() {
+    let mut page = Page::new();
+    let body = page.body;
+    let table = page.element(body, known::TABLE, |_| {});
+    let row = page.element(table, known::TR, |_| {});
+    let short = page.element(row, known::TD, |s| s.height = px(40.0));
+    let tall = page.element(row, known::TD, |s| s.height = px(120.0));
+    let heights = page.with_context(&mut TestHost::default(), |cx| {
+        [short, tall].map(|cell| {
+            let id = box_of(cx.boxes, cell);
+            let space = Space {
+                containing_height: Some(100.0),
+                ..space(200.0, Sizing::Exact(100.0))
+            };
+            cx.layout(id, space).size.height
+        })
+    });
+    assert_eq!(heights, [100.0, 120.0]);
+}

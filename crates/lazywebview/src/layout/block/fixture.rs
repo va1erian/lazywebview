@@ -226,6 +226,8 @@ fn ua_display(name: LocalName) -> Display {
 #[derive(Debug, Default)]
 pub struct TestHost {
     pub images: Vec<(&'static str, Size)>,
+    /// How many times layout asked for an image's size.
+    pub image_queries: usize,
 }
 
 impl Host for TestHost {
@@ -247,6 +249,7 @@ impl Host for TestHost {
     }
 
     fn image_size(&mut self, url: &str) -> Option<Size> {
+        self.image_queries += 1;
         self.images
             .iter()
             .find(|(known, _)| *known == url)

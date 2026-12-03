@@ -25,6 +25,7 @@ fn host() -> TestHost {
                 height: 1.0,
             },
         )],
+        image_queries: 0,
     }
 }
 
@@ -169,6 +170,44 @@ fn unloaded_images_show_alt_text_or_the_icon() {
     assert_eq!(baseline.map(|b| b.first), Some(12.8));
     let depends: Vec<_> = laid.iter().map(|&(_, d)| d).collect();
     assert_eq!(depends, [true, true, false, true, true]);
+}
+
+/// In quirks mode Chrome keeps the box of an unloaded image with alt text
+/// whose `width` and `height` are both set; with one of them it is still
+/// the alt text.
+#[test]
+fn quirks_mode_keeps_the_size_of_an_unloaded_image() {
+    let mut page = Page::new().quirks();
+    let p = page.element(page.body, known::P, |_| {});
+    let alt = [(known::SRC, BROKEN), (known::ALT, "alt text")];
+    let sized = image(&mut page, p, &alt, |s| {
+        s.width = px(100.0);
+        s.height = px(50.0);
+    });
+    let wide = image(&mut page, p, &alt, |s| s.width = px(100.0));
+    let laid = lay_out_images(&page, &[sized, wide], 784.0);
+    let sizes: Vec<_> = laid.iter().map(|(l, _)| size(l)).collect();
+    assert_eq!(sizes, [[100.0, 50.0], [144.0, 16.0]]);
+    assert!(laid.first().is_some_and(|(l, _)| l.baselines.is_none()));
+}
+
+/// Intrinsic sizing and layout both need the natural size; the host is
+/// asked once per image.
+#[test]
+fn the_host_is_asked_for_each_image_once() {
+    let mut page = Page::new();
+    let body = page.body;
+    let loaded = image(&mut page, body, &[(known::SRC, PLACEHOLDER)], |_| {});
+    let broken = image(&mut page, body, &[(known::SRC, BROKEN)], |_| {});
+    let mut host = host();
+    page.with_context(&mut host, |cx| {
+        for node in [loaded, broken] {
+            let id = box_of(cx.boxes, node);
+            cx.intrinsic_widths(id);
+            cx.layout(id, inline_space(800.0));
+        }
+    });
+    assert_eq!(host.image_queries, 2);
 }
 
 /// `inline-images-unloaded`'s banner: a block-level image with alt text

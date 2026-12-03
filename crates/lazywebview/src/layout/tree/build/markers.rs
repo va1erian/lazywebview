@@ -2,7 +2,9 @@
 //! child carrying the string `list::marker_text` (C4) makes for its
 //! ordinal, or none when that string is empty (`list-style-type: none`).
 //!
-//! Ordinals count the items of one list element in document order: from
+//! Ordinals count the items of one list in document order: the nearest
+//! `ol`, `ul` or `menu` ancestor (an item's parent when it has none, HTML
+//! §4.4.8's list owner, so `<ol><div><li>` counts in the `ol`), from
 //! `<ol start>` (or 1), down from the item count for `<ol reversed>`, and
 //! an item's `value` sets its own and the following ones (HTML §4.4.5,
 //! §4.4.8).
@@ -12,6 +14,7 @@
 use crate::dom::{Document, NodeId, known};
 use crate::layout::list;
 use crate::layout::tree::{BoxTree, MarkerText};
+use crate::limits::MAX_BOX_DEPTH;
 use crate::style::ComputedStyle;
 
 /// The counter of each list element that has items open around the walk.
@@ -47,7 +50,7 @@ impl Counters {
     }
 
     fn ordinal(&mut self, document: &Document, item: NodeId) -> i64 {
-        let list = document.parent(item).unwrap_or(item);
+        let list = owner(document, item);
         if self.lists.last().is_none_or(|&(open, _, _)| open != list) {
             let (start, step) = numbering(document, list);
             self.lists.push((list, start, step));
@@ -62,6 +65,22 @@ impl Counters {
         *next = ordinal.saturating_add(*step);
         ordinal
     }
+}
+
+/// The list `item` counts in. The walk up is bounded: items deeper than
+/// [`MAX_BOX_DEPTH`] have no box, so a list further up is never theirs.
+fn owner(document: &Document, item: NodeId) -> NodeId {
+    let list = |&node: &NodeId| {
+        document
+            .element(node)
+            .is_some_and(|e| e.is_html(known::OL) || e.is_html(known::UL) || e.is_html(known::MENU))
+    };
+    document
+        .ancestors(item)
+        .take(MAX_BOX_DEPTH)
+        .find(list)
+        .or_else(|| document.parent(item))
+        .unwrap_or(item)
 }
 
 /// The first ordinal of `list` and the step between items.
@@ -112,6 +131,28 @@ fn parse_integer(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn items_count_in_their_nearest_list() {
+        let mut page = crate::layout::block::fixture::Page::new();
+        let list = page.element_with(page.body, known::OL, &[(known::START, "5")], |_| {});
+        let first = page.element(list, known::LI, |_| {});
+        let wrapper = page.element(list, known::DIV, |_| {});
+        let wrapped = page.element(wrapper, known::LI, |_| {});
+        let nested = page.element(wrapped, known::UL, |_| {});
+        let inner = page.element(nested, known::LI, |_| {});
+        let last = page.element(list, known::LI, |_| {});
+        let mut counters = Counters::default();
+        let document = &page.document;
+        let mut ordinals = vec![
+            counters.ordinal(document, first),
+            counters.ordinal(document, wrapped),
+            counters.ordinal(document, inner),
+        ];
+        counters.close(nested);
+        ordinals.push(counters.ordinal(document, last));
+        assert_eq!(ordinals, [5, 6, 1, 7]);
+    }
 
     #[test]
     fn integers_parse_like_html_attributes() {

@@ -56,12 +56,16 @@ pub struct Above {
     /// The y of the edge the strut hangs from: the bottom of the previous
     /// box or line, or the top of a parent's content box.
     pub edge: f32,
+    /// For a box with clearance, where its border box goes whatever
+    /// margins collapse into its top: clearance absorbs them (§9.5.2).
+    pub pin: Option<f32>,
 }
 
 impl Above {
     /// Where a box's border-box top lands if `strut` resolves here.
     pub fn resolved(self, strut: Strut) -> f32 {
-        clamp_px(self.edge + strut.resolve())
+        self.pin
+            .unwrap_or_else(|| clamp_px(self.edge + strut.resolve()))
     }
 }
 
@@ -83,6 +87,8 @@ pub struct Cursor {
     /// Once the top is resolved: the margins above the container's border
     /// box, for its parent to resolve.
     top: Strut,
+    /// While `open`, the [`Above::pin`] it came with.
+    pin: Option<f32>,
 }
 
 /// A child as its parent's [`Cursor`] places it.
@@ -107,6 +113,7 @@ impl Cursor {
             pending: above.strut.join(Strut::of(margin)),
             bottom: 0.0,
             top: Strut::default(),
+            pin: above.pin,
         }
     }
 
@@ -120,6 +127,7 @@ impl Cursor {
             pending: Strut::default(),
             bottom: 0.0,
             top,
+            pin: None,
         }
     }
 
@@ -128,6 +136,7 @@ impl Cursor {
         Above {
             strut: self.pending,
             edge: self.edge(),
+            pin: self.pin.filter(|_| self.open),
         }
     }
 
@@ -169,9 +178,9 @@ impl Cursor {
             return y;
         }
         let y = if self.open {
+            self.edge = self.above().resolved(child.top);
             self.open = false;
             self.top = child.top;
-            self.edge = clamp_px(self.edge + child.top.resolve());
             0.0
         } else {
             clamp_px(self.bottom + child.top.resolve())
@@ -186,9 +195,9 @@ impl Cursor {
     /// margin (§9.5.2). Returns its border-box top from the content-box top.
     pub fn place_cleared(&mut self, at: f32, height: f32, bottom: Strut) -> f32 {
         if self.open {
+            self.edge = self.above().resolved(self.pending);
             self.open = false;
             self.top = self.pending;
-            self.edge = clamp_px(self.edge + self.pending.resolve());
         }
         // Clearance can be negative (§9.5.2): the box goes at `at` even if
         // that overlaps the previous one, which is where it was laid out.
@@ -275,5 +284,29 @@ mod tests {
             through: false,
         };
         assert_eq!(cursor.place(next), 25.0);
+    }
+
+    /// Clearance absorbs the margins that collapse into a cleared box's
+    /// top, its first child's included: both land on the cleared position.
+    #[test]
+    fn a_pinned_box_puts_its_first_child_on_the_pin() {
+        let mut parent = Cursor::closed(0.0, Strut::default());
+        let pin = Above {
+            strut: Strut::default(),
+            edge: 100.0,
+            pin: Some(100.0),
+        };
+        let mut cleared = Cursor::open(pin, 10.0);
+        assert_eq!(cleared.position(), 100.0);
+        let first = Placed {
+            top: cleared.above().strut.join(Strut::of(20.0)),
+            height: 16.0,
+            bottom: Strut::default(),
+            through: false,
+        };
+        assert_eq!(cleared.place(first), 0.0);
+        assert_eq!(cleared.content_top(), 100.0);
+        assert_eq!(parent.place_cleared(100.0, 16.0, Strut::default()), 100.0);
+        assert_eq!(parent.content_bottom(), 116.0);
     }
 }

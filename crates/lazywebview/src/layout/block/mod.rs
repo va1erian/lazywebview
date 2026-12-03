@@ -47,6 +47,9 @@ pub struct Cache {
     /// the stack, so a render allocates as many as the deepest nesting of
     /// contexts, not one per box.
     buffers: Vec<Vec<Child>>,
+    /// Per box, what the host said about an image's size once asked
+    /// (`replaced.rs`): intrinsic sizing and layout both need it.
+    pub(in crate::layout) image_sizes: Vec<Option<Option<Size>>>,
 }
 
 /// The intrinsic widths of a block container (a block, a table cell or a
@@ -116,8 +119,17 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     // floats (§10.6.7).
     let content =
         clamp_px(cursor.content_bottom() + cursor.pending().resolve()).max(floats.bottom());
-    let height = sizing::used_height(style, space.containing_height, extras, content)
-        .max(fill.unwrap_or(0.0));
+    let height = if is_cell(cx, id) {
+        // A cell is as tall as its row (C3's second pass) and at least its
+        // own `height`, which in a table is a minimum.
+        let own = sizing::definite_height(style, None, extras).unwrap_or(0.0);
+        clamp_px(content + extras)
+            .max(own)
+            .max(space.containing_height.unwrap_or(0.0))
+    } else {
+        sizing::used_height(style, space.containing_height, extras, content)
+            .max(fill.unwrap_or(0.0))
+    };
     let size = Size {
         width: frame.width,
         height,
@@ -161,6 +173,8 @@ fn is_cell(cx: &LayoutContext<'_>, id: BoxId) -> bool {
 /// What percentage heights of `id`'s children resolve against: its
 /// content height if its height is definite (or it fills the viewport,
 /// `fill`), else in quirks mode its own containing height, else nothing.
+/// An anonymous block passes its own through: Chrome skips anonymous
+/// wrappers when it looks for the block a percentage is of.
 fn children_containing_height(
     cx: &LayoutContext<'_>,
     id: BoxId,
@@ -169,6 +183,9 @@ fn children_containing_height(
     extras: f32,
     fill: Option<f32>,
 ) -> Option<f32> {
+    if cx.boxes.get(id).is_some_and(|b| b.node.is_none()) {
+        return containing_height;
+    }
     let own = sizing::definite_height(style, containing_height, extras).or(fill);
     match own {
         Some(height) => Some(clamp_px(height - extras).max(0.0)),
@@ -179,7 +196,7 @@ fn children_containing_height(
     }
 }
 
-/// In quirks mode `html` and `body` with `height: auto` are at least as
+/// In quirks mode `html` and an in-flow `body` with `height: auto` are at least as
 /// tall as their containing block less their margins: the viewport, then
 /// `html`'s content box (`parse-quirks-no-doctype`: body is 784 px high in
 /// an 800 px viewport). The border-box height they fill, if this is one.
@@ -193,7 +210,8 @@ fn quirks_fill(
         return None;
     }
     let layout_box = cx.boxes.get(id)?;
-    if cx.styles.get(layout_box.style).height != LengthAuto::Auto {
+    let style = cx.styles.get(layout_box.style);
+    if style.height != LengthAuto::Auto || style.float != Float::None {
         return None;
     }
     let root = cx.boxes.root();
