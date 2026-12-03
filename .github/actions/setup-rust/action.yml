@@ -1,0 +1,23 @@
+name: Set up Rust
+description: Installs the toolchain rust-toolchain.toml pins (with its components) and restores the cargo cache.
+inputs:
+  toolchain:
+    description: Toolchain to use instead of the one rust-toolchain.toml pins.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install the toolchain
+      shell: bash
+      env:
+        OVERRIDE: ${{ inputs.toolchain }}
+      run: |
+        if [ -n "$OVERRIDE" ]; then
+          rustup toolchain install "$OVERRIDE" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$OVERRIDE" >> "$GITHUB_ENV"
+        else
+          rustup toolchain install --profile minimal
+        fi
+        rustc --version --verbose
+    - uses: Swatinem/rust-cache@v2
