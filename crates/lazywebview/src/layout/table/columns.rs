@@ -119,13 +119,17 @@ pub fn auto(
 }
 
 /// Percentages add up to at most 100: each column keeps what the ones
-/// before it left (probed: 70% and 60% become 70% and 30%).
+/// before it left (probed: 70% and 60% become 70% and 30%). A column left
+/// nothing is auto again (probed: five 50% columns fill the line, the last
+/// three at their min-content).
 fn cap_percentages(columns: &mut [Column]) {
     let mut left = 100.0_f32;
     for column in columns.iter_mut() {
-        if let Some(percent) = column.percent.as_mut() {
-            *percent = percent.clamp(0.0, left);
-            left -= *percent;
+        let capped = column.percent.map_or(0.0, |p| p.clamp(0.0, left));
+        column.percent = None;
+        if capped > 0.0 {
+            column.percent = Some(capped);
+            left -= capped;
         }
     }
 }

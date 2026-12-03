@@ -15,6 +15,8 @@ mod stress;
 
 pub use rendered::{Rendered, assert_box, assert_word};
 
+use std::collections::HashMap;
+
 use super::stand_in::{Piece, StandIn};
 use crate::dom::{Attribute, Document, LocalName, Namespace, NodeId, known};
 use crate::geom::{Edges, Point, Size};
@@ -176,12 +178,12 @@ pub enum Target {
 }
 
 impl Target {
-    fn resolve(self, tree: &BoxTree) -> Option<BoxId> {
+    fn resolve(self, tree: &BoxTree, boxes: &HashMap<NodeId, BoxId>) -> Option<BoxId> {
         match self {
-            Target::Node(node) => box_of(tree, node),
-            Target::ParentOf(node) => box_of(tree, node).and_then(|b| tree.parent(b)),
+            Target::Node(node) => boxes.get(&node).copied(),
+            Target::ParentOf(node) => boxes.get(&node).and_then(|&b| tree.parent(b)),
             Target::TableOf(node) => {
-                let mut id = box_of(tree, node)?;
+                let mut id = *boxes.get(&node)?;
                 while tree.get(id)?.kind != BoxKind::Table {
                     id = tree.parent(id)?;
                 }
@@ -318,6 +320,7 @@ impl Page {
     /// containing block `width` wide.
     pub fn render_at(&self, tables: &[(Target, Point)], width: f32) -> Rendered {
         let (styles, tree) = self.tree();
+        let boxes = node_boxes(&tree);
         let mut host = FixedHost;
         let viewport = Size {
             width: width + 16.0,
@@ -325,12 +328,12 @@ impl Page {
         };
         let mut cx = LayoutContext::new(&self.doc, &styles, &tree, &mut host, viewport);
         for (target, content) in &self.content {
-            if let Some(id) = target.resolve(&tree) {
+            if let Some(id) = target.resolve(&tree, &boxes) {
                 cx.table_cache.stand_ins.content.insert(id, content.clone());
             }
         }
         for &(cell, table) in &self.nested {
-            if let (Some(cell), Some(table)) = (box_of(&tree, cell), box_of(&tree, table)) {
+            if let (Some(&cell), Some(&table)) = (boxes.get(&cell), boxes.get(&table)) {
                 cx.table_cache
                     .stand_ins
                     .content
@@ -340,7 +343,7 @@ impl Page {
         let mut kids = Vec::new();
         let mut laid = Vec::new();
         for &(target, at) in tables {
-            let Some(id) = target.resolve(&tree) else {
+            let Some(id) = target.resolve(&tree, &boxes) else {
                 continue;
             };
             let result = cx.layout(id, space(width));
@@ -384,7 +387,14 @@ pub fn space(width: f32) -> Space {
 }
 
 pub fn box_of(tree: &BoxTree, node: NodeId) -> Option<BoxId> {
+    node_boxes(tree).get(&node).copied()
+}
+
+/// Each element's box, so a test with thousands of cells finds them in
+/// constant time.
+fn node_boxes(tree: &BoxTree) -> HashMap<NodeId, BoxId> {
     (0..tree.len())
         .map(|i| BoxId(u32::try_from(i).unwrap_or(u32::MAX)))
-        .find(|&id| tree.get(id).and_then(|b| b.node) == Some(node))
+        .filter_map(|id| Some((tree.get(id)?.node?, id)))
+        .collect()
 }
