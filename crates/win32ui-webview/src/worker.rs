@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use lazywebview::{ColorScheme, DisplayList, RENDER_STACK_BYTES, RenderOptions};
+use lazywebview::{
+    ColorScheme, DisplayList, DisplayListBuilder, RENDER_STACK_BYTES, RenderOptions, Size,
+};
 
 use crate::fonts::Fonts;
 use crate::images::{ImageStore, Wake};
@@ -111,10 +113,21 @@ fn run(
         let mut host = DirectWriteHost::with(Arc::clone(&job.fonts), Arc::clone(images));
         let mut options = RenderOptions::new(job.width, job.height);
         options.color_scheme = job.color_scheme;
-        let page = lazywebview::render(&job.html, &mut host, &options);
+        // One malformed mail must not end rendering for every later one: a
+        // panic in the engine shows a blank page and the thread carries on.
+        let list = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            lazywebview::render(&job.html, &mut host, &options).list
+        }))
+        .unwrap_or_else(|_| {
+            DisplayListBuilder::new(Size {
+                width: job.width,
+                height: job.height,
+            })
+            .build()
+        });
         let rendered = Rendered {
             generation: job.generation,
-            list: Arc::new(page.list),
+            list: Arc::new(list),
             fonts: job.fonts,
             image_epoch,
         };

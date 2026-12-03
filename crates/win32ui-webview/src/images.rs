@@ -109,7 +109,11 @@ impl ImageStore {
                 return None;
             }
             let decoded = url::decode_data_url(data).and_then(|bytes| decode::decode(&bytes));
-            return self.finish(url, decoded).map(|decoded| size_of(&decoded));
+            // Decoded during layout, so the layout already has the size: it
+            // is not an arrival that should trigger another render.
+            return self
+                .finish(url, decoded, false)
+                .map(|decoded| size_of(&decoded));
         }
         None
     }
@@ -155,7 +159,7 @@ impl ImageStore {
         }
         {
             let mut inner = self.lock();
-            if inner.entries.contains_key(url) || inner.entries.len() >= MAX_STORE_ENTRIES {
+            if inner.entries.contains_key(url) || !vacate(&mut inner, url) {
                 return;
             }
             inner.entries.insert(
@@ -207,8 +211,11 @@ impl ImageStore {
                 next
             };
             let Some(url) = next else { return };
-            let decoded = self.fetch(&url);
-            let arrived = self.finish(&url, decoded).is_some();
+            // A panicking fetcher must not leave the entry pending forever.
+            let decoded =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.fetch(&url)))
+                    .unwrap_or(None);
+            let arrived = self.finish(&url, decoded, true).is_some();
             let wake = self
                 .wake
                 .lock()
@@ -236,12 +243,13 @@ impl ImageStore {
     }
 
     /// Records the outcome for `url`, evicting old images over the budget.
-    fn finish(&self, url: &str, decoded: Option<Decoded>) -> Option<Arc<Decoded>> {
+    /// `arrival` says whether the result counts as an image arriving.
+    fn finish(&self, url: &str, decoded: Option<Decoded>, arrival: bool) -> Option<Arc<Decoded>> {
         let mut inner = self.lock();
         inner.clock += 1;
         let clock = inner.clock;
         let Some(decoded) = decoded else {
-            if inner.entries.len() < MAX_STORE_ENTRIES || inner.entries.contains_key(url) {
+            if vacate(&mut inner, url) {
                 inner.entries.insert(
                     url.to_owned(),
                     Entry {
@@ -255,10 +263,14 @@ impl ImageStore {
         };
         let decoded = Arc::new(decoded);
         let bytes = decoded.image.pixels.len();
-        if inner.entries.len() >= MAX_STORE_ENTRIES && !inner.entries.contains_key(url) {
+        if !vacate(&mut inner, url) {
             return Some(decoded);
         }
-        let arrived = self.arrivals.fetch_add(1, Ordering::AcqRel) + 1;
+        let arrived = if arrival {
+            self.arrivals.fetch_add(1, Ordering::AcqRel) + 1
+        } else {
+            0
+        };
         if let Some(old) = inner.entries.insert(
             url.to_owned(),
             Entry {
@@ -286,6 +298,31 @@ fn size_of(decoded: &Decoded) -> Size {
         width: decoded.natural.0 as f32,
         height: decoded.natural.1 as f32,
     }
+}
+
+/// Makes room for an entry for `url` if the table is full by dropping the
+/// least recently used one that is not being fetched: without this, a
+/// reader who has seen [`MAX_STORE_ENTRIES`] distinct URLs would never load
+/// another image. `false` only if every entry is still pending.
+fn vacate(inner: &mut Inner, url: &str) -> bool {
+    if inner.entries.len() < MAX_STORE_ENTRIES || inner.entries.contains_key(url) {
+        return true;
+    }
+    let oldest = inner
+        .entries
+        .iter()
+        .filter(|(_, entry)| !matches!(entry.slot, Slot::Pending))
+        .min_by_key(|(_, entry)| entry.last_used)
+        .map(|(url, _)| url.clone());
+    let Some(oldest) = oldest else { return false };
+    if let Some(Entry {
+        slot: Slot::Ready(old),
+        ..
+    }) = inner.entries.remove(&oldest)
+    {
+        inner.bytes -= old.image.pixels.len();
+    }
+    true
 }
 
 /// Drops the least recently used ready images (never `keep`) until the
@@ -392,9 +429,14 @@ mod tests {
     fn the_store_stays_within_its_budgets() {
         let store = ImageStore::new();
         for n in 0..MAX_STORE_ENTRIES + 50 {
-            store.finish(&format!("data:,{n}"), None);
+            store.finish(&format!("data:,{n}"), None, true);
         }
         assert!(store.lock().entries.len() <= MAX_STORE_ENTRIES);
+        let last = format!("data:,{}", MAX_STORE_ENTRIES + 49);
+        assert!(
+            store.lock().entries.contains_key(&last),
+            "a full table makes room instead of ignoring newcomers"
+        );
         let mut inner = Inner::default();
         for n in 0..4 {
             let image = Decoded {

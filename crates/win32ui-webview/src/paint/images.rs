@@ -11,15 +11,19 @@ use crate::images::ImageStore;
 use crate::limits::{MAX_TILES, MAX_UPLOADS_PER_FRAME, UPLOAD_BUDGET_BYTES};
 
 struct Upload {
-    id: ImageId,
+    url: String,
     bytes: usize,
     used: u64,
 }
 
-/// The images on the surface, by URL.
+/// The images on the surface. A page refers to an image by its index in the
+/// list; that index is resolved to the upload once per page, so a frame
+/// never hashes a URL (a `data:` URL can be megabytes).
 #[derive(Default)]
 pub(super) struct Uploads {
-    images: HashMap<String, Upload>,
+    images: HashMap<ImageId, Upload>,
+    by_url: HashMap<String, ImageId>,
+    by_index: HashMap<u32, ImageId>,
     bytes: usize,
     frame: u64,
     uploaded: usize,
@@ -34,25 +38,39 @@ impl Uploads {
         self.deferred = false;
     }
 
+    /// Forgets which list index meant which image: the list changed.
+    pub fn forget_indices(&mut self) {
+        self.by_index.clear();
+    }
+
     /// Releases every image: the surface is gone or the budget must reset.
     pub fn clear(&mut self, canvas: &mut D2dCanvas<'_>) {
-        for (_, upload) in self.images.drain() {
-            canvas.forget_image(upload.id);
+        for (id, _) in self.images.drain() {
+            canvas.forget_image(id);
         }
+        self.by_url.clear();
+        self.by_index.clear();
         self.bytes = 0;
     }
 
-    /// The uploaded image for `url`, uploading it first if it is ready and
-    /// this frame has uploads left. `None` means draw nothing yet.
+    /// The uploaded image for list image `index` (at `url`), uploading it
+    /// first if it is ready and this frame has uploads left. `None` means
+    /// draw nothing yet.
     pub fn get(
         &mut self,
         canvas: &mut D2dCanvas<'_>,
         store: &ImageStore,
+        index: u32,
         url: &str,
     ) -> Option<ImageId> {
-        if let Some(upload) = self.images.get_mut(url) {
-            upload.used = self.frame;
-            return Some(upload.id);
+        if let Some(&id) = self.by_index.get(&index) {
+            self.touch(id);
+            return Some(id);
+        }
+        if let Some(&id) = self.by_url.get(url) {
+            self.by_index.insert(index, id);
+            self.touch(id);
+            return Some(id);
         }
         let decoded = store.get(url)?;
         if self.uploaded >= MAX_UPLOADS_PER_FRAME {
@@ -66,15 +84,23 @@ impl Uploads {
         let id = canvas.image(&decoded.image);
         self.uploaded += 1;
         self.bytes += bytes;
+        self.by_url.insert(url.to_owned(), id);
+        self.by_index.insert(index, id);
         self.images.insert(
-            url.to_owned(),
+            id,
             Upload {
-                id,
+                url: url.to_owned(),
                 bytes,
                 used: self.frame,
             },
         );
         Some(id)
+    }
+
+    fn touch(&mut self, id: ImageId) {
+        if let Some(upload) = self.images.get_mut(&id) {
+            upload.used = self.frame;
+        }
     }
 
     /// Releases the least recently drawn images until `bytes` more fit;
@@ -87,11 +113,13 @@ impl Uploads {
                 .iter()
                 .filter(|(_, upload)| upload.used != frame)
                 .min_by_key(|(_, upload)| upload.used)
-                .map(|(url, _)| url.clone());
-            let Some(url) = oldest else { return false };
-            if let Some(upload) = self.images.remove(&url) {
+                .map(|(id, _)| *id);
+            let Some(id) = oldest else { return false };
+            if let Some(upload) = self.images.remove(&id) {
                 self.bytes -= upload.bytes;
-                canvas.forget_image(upload.id);
+                self.by_url.remove(&upload.url);
+                self.by_index.retain(|_, held| *held != id);
+                canvas.forget_image(id);
             }
         }
         true

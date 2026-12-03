@@ -93,6 +93,7 @@ impl Painter {
     pub fn reset(&mut self) {
         self.text.clear();
         self.runs = None;
+        self.uploads.forget_indices();
     }
 
     /// Releases the uploaded bitmaps (the canvas is needed to do it).
@@ -223,7 +224,7 @@ impl Painter {
         image: u32,
     ) -> Option<win32ui::d2d::ImageId> {
         let url = &scene.list.images().get(image as usize)?.url;
-        self.uploads.get(canvas, scene.images, url)
+        self.uploads.get(canvas, scene.images, image, url)
     }
 
     fn text(

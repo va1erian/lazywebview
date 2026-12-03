@@ -18,7 +18,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{HSTRING, Interface};
 
-use crate::limits::{MAX_DECODED_PIXELS, MAX_IMAGE_DIMENSION};
+use crate::limits::{MAX_DECODED_PIXELS, MAX_IMAGE_DIMENSION, MAX_SOURCE_PIXELS};
 
 /// A decoded image: its pixels (possibly scaled down) and its natural size.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,12 +69,18 @@ fn factory() -> Option<IWICImagingFactory> {
 /// Decodes the first frame of an image in any format WIC knows (PNG, JPEG,
 /// GIF, BMP, ICO, TIFF, WebP where the codec is installed) to straight
 /// RGBA. Refuses a source over [`MAX_IMAGE_DIMENSION`] in either direction
+/// or [`MAX_SOURCE_PIXELS`] in all
 /// and scales one over [`MAX_DECODED_PIXELS`] down while decoding.
 pub fn decode(bytes: &[u8]) -> Option<Decoded> {
     let factory = factory()?;
     let frame = open_frame(&factory, bytes)?;
     let (width, height) = size_of(&frame)?;
-    if width == 0 || height == 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
+    if width == 0
+        || height == 0
+        || width > MAX_IMAGE_DIMENSION
+        || height > MAX_IMAGE_DIMENSION
+        || u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS
+    {
         return None;
     }
     let (out_width, out_height) = fit(width, height);

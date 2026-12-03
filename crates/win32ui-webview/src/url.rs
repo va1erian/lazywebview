@@ -32,10 +32,11 @@ pub fn image_source(url: &str) -> Option<ImageSource<'_>> {
 /// or mail.
 pub fn link_target(href: &str) -> Option<&str> {
     let href = trim(href);
-    ["http://", "https://", "mailto:", "tel:"]
-        .iter()
-        .any(|scheme| has_scheme(href, scheme))
-        .then_some(href)
+    (!href.chars().any(char::is_control)
+        && ["http://", "https://", "mailto:", "tel:"]
+            .iter()
+            .any(|scheme| has_scheme(href, scheme)))
+    .then_some(href)
 }
 
 /// Browsers ignore leading and trailing control characters and spaces in a
@@ -111,6 +112,7 @@ fn percent_decode(text: &str) -> Vec<u8> {
         let escaped = (byte == b'%')
             .then(|| bytes.get(at + 1..at + 3))
             .flatten()
+            .filter(|pair| pair.iter().all(u8::is_ascii_hexdigit))
             .and_then(|pair| std::str::from_utf8(pair).ok())
             .and_then(|pair| u8::from_str_radix(pair, 16).ok());
         match escaped {
@@ -210,6 +212,22 @@ mod tests {
             Some(b"a b%zz%".to_vec())
         );
         assert_eq!(decode_data_url("data:no comma"), None);
+        assert_eq!(decode_data_url("data:,%+f"), Some(b"%+f".to_vec()));
+    }
+
+    #[test]
+    fn links_with_control_characters_are_refused() {
+        assert_eq!(
+            link_target(
+                "https://example.com/a
+b"
+            ),
+            None
+        );
+        assert_eq!(
+            link_target(" https://example.com/ "),
+            Some("https://example.com/")
+        );
     }
 
     #[test]

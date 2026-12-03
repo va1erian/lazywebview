@@ -12,6 +12,11 @@ pub const MAX_IMAGE_DIMENSION: u32 = 32_768;
 /// 32 MiB of RGBA, so one image always fits the upload budget.
 pub const MAX_DECODED_PIXELS: u64 = 8 * 1024 * 1024;
 
+/// Most pixels a source may declare. Some codecs allocate the whole frame
+/// while decoding, so a tiny file claiming 32768 x 32768 must be refused
+/// before it is decoded; 64 MP covers camera originals.
+pub const MAX_SOURCE_PIXELS: u64 = 64 * 1000 * 1000;
+
 /// Largest encoded image (or `data:` URL payload) the host accepts, bytes.
 pub const MAX_ENCODED_BYTES: usize = 32 * 1024 * 1024;
 
