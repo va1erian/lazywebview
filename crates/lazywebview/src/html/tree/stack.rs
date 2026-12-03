@@ -1,6 +1,7 @@
 //! The stack of open elements: scopes, popping, and where nodes are
 //! inserted (including foster parenting).
 
+use super::format::MAX_CLONED_ATTRIBUTE_BYTES;
 use super::{Builder, Open, Start};
 use crate::dom::{Attribute, LocalName, Namespace, NodeId, known};
 use crate::limits::MAX_DOM_DEPTH;
@@ -170,8 +171,12 @@ impl Builder<'_> {
         self.current().is_some_and(|node| node.is(name))
     }
 
-    pub(super) fn in_stack(&self, id: NodeId) -> bool {
-        self.stack.iter().rev().any(|node| node.id == id)
+    /// Whether `node` is on the stack: its recorded place first, then a scan.
+    pub(super) fn is_open(&self, node: Open) -> bool {
+        self.stack
+            .get(node.depth)
+            .is_some_and(|open| open.id == node.id)
+            || self.stack.iter().rev().any(|open| open.id == node.id)
     }
 
     // --- Scopes ---
@@ -221,11 +226,15 @@ impl Builder<'_> {
         self.pop_until_where(|candidate| candidate == name);
     }
 
+    /// Does nothing when no such element is open, which a page can arrange
+    /// at the depth limit, where elements are inserted without being opened.
     pub(super) fn pop_until_where(&mut self, matches: impl Fn(LocalName) -> bool) {
-        while let Some(node) = self.stack.pop() {
-            if node.namespace == Namespace::Html && matches(node.name) {
-                break;
-            }
+        let target = self
+            .stack
+            .iter()
+            .rposition(|node| node.namespace == Namespace::Html && matches(node.name));
+        if let Some(index) = target {
+            self.stack.truncate(index);
         }
     }
 
@@ -324,7 +333,23 @@ impl Builder<'_> {
             id,
             name,
             namespace,
+            depth: self.stack.len(),
         })
+    }
+
+    /// The generic raw text algorithm's insertion: unlike [`insert_element`]
+    /// it opens the element even at the depth limit, because its content must
+    /// be read as text and its end tag pops it. It cannot nest (its content
+    /// is text), so the stack grows by one at most.
+    ///
+    /// [`insert_element`]: Self::insert_element
+    pub(super) fn open_text_element(&mut self, start: Start) -> bool {
+        let Some(node) = self.create_and_insert(start.name, Namespace::Html, start.attributes)
+        else {
+            return false;
+        };
+        self.stack.push(node);
+        true
     }
 
     /// Inserts and pushes an element; `None` when the document is full or
@@ -393,11 +418,22 @@ impl Builder<'_> {
     }
 
     /// The element's attributes, copied, for "create an element for the
-    /// token" on an element that is already in the tree.
-    pub(super) fn attributes_of(&self, id: NodeId) -> Vec<Attribute> {
-        self.doc
-            .element(id)
-            .map(|element| element.attributes.clone())
-            .unwrap_or_default()
+    /// token" on an element that is already in the tree. Empty once copies
+    /// have used up [`MAX_CLONED_ATTRIBUTE_BYTES`].
+    pub(super) fn clone_attributes(&mut self, id: NodeId) -> Vec<Attribute> {
+        let Some(element) = self.doc.element(id) else {
+            return Vec::new();
+        };
+        let size: usize = element
+            .attributes
+            .iter()
+            .map(|attribute| attribute.value.len() + std::mem::size_of::<Attribute>())
+            .sum();
+        let total = self.cloned_attribute_bytes.saturating_add(size);
+        if total > MAX_CLONED_ATTRIBUTE_BYTES {
+            return Vec::new();
+        }
+        self.cloned_attribute_bytes = total;
+        element.attributes.clone()
     }
 }

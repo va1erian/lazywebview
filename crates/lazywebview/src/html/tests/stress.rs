@@ -3,7 +3,7 @@
 
 use super::{assert_well_formed, serialize};
 use crate::html::parse;
-use crate::limits::MAX_NODES;
+use crate::limits::{MAX_DOM_DEPTH, MAX_NODES};
 
 fn xorshift(state: &mut u64) -> u64 {
     *state ^= *state << 13;
@@ -168,4 +168,46 @@ fn seeded_random_characters_always_give_a_well_formed_tree() {
             .collect();
         assert_well_formed(&parse(&html));
     }
+}
+
+#[test]
+fn what_follows_a_page_nested_past_the_depth_limit_is_not_lost() {
+    let deep = "<div>".repeat(MAX_DOM_DEPTH + 8);
+    let document = parse(&format!("{deep}</p>after<b>x</b><textarea><b>y</textarea>"));
+    assert_well_formed(&document);
+    let dumped = serialize(&document);
+    assert!(dumped.contains("\"after\""), "{dumped}");
+    assert!(
+        dumped.contains("\"<b>y\""),
+        "text, not an element: {dumped}"
+    );
+    assert!(dumped.starts_with("html{head{} body{div{"));
+}
+
+#[test]
+fn reopening_formatting_cannot_multiply_a_huge_attribute_without_bound() {
+    let big = "a".repeat(100_000);
+    let mut html = format!("<div><b data=\"{big}\">x</div>");
+    html.push_str(&"<div>x</div>".repeat(2000));
+    let document = parse(&html);
+    assert_well_formed(&document);
+    let total: usize = document
+        .descendants(document.root())
+        .filter_map(|id| document.element(id))
+        .flat_map(|element| element.attributes.iter())
+        .map(|attribute| attribute.value.len())
+        .sum();
+    assert!(total < 6 * 1024 * 1024, "{total} bytes of attributes");
+}
+
+#[test]
+fn stale_formatting_entries_at_the_depth_limit_cost_nothing_per_token() {
+    let mut html = String::from("<div>");
+    for index in 0..300 {
+        html.push_str(&format!("<b id={index}>"));
+    }
+    html.push_str("</div>");
+    html.push_str(&"<div>".repeat(MAX_DOM_DEPTH + 8));
+    html.push_str(&"x<span></span>".repeat(40_000));
+    assert_well_formed(&parse(&html));
 }

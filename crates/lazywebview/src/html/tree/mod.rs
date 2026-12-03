@@ -39,6 +39,9 @@ struct Open {
     id: NodeId,
     name: LocalName,
     namespace: Namespace,
+    /// Where the element was on the stack when it was pushed: a hint that
+    /// makes "is it still open" a single lookup in the common case.
+    depth: usize,
 }
 
 impl Open {
@@ -116,6 +119,9 @@ struct Builder<'a> {
     foster_parenting: bool,
     /// Characters collected by "in table text", flushed by the next token.
     pending_table_text: String,
+    /// Bytes of attributes copied by reopening formatting elements so far;
+    /// see `format::MAX_CLONED_ATTRIBUTE_BYTES`.
+    cloned_attribute_bytes: usize,
     /// Set by `<pre>`, `<listing>` and `<textarea>`: a line feed right after
     /// the start tag is not content.
     skip_newline: bool,
@@ -149,6 +155,7 @@ impl<'a> Builder<'a> {
             frameset_ok: true,
             foster_parenting: false,
             pending_table_text: String::new(),
+            cloned_attribute_bytes: 0,
             skip_newline: false,
             text_before_comment: None,
         }
@@ -283,7 +290,7 @@ impl<'a> Builder<'a> {
 
     /// The generic raw text and RCDATA element parsing algorithms.
     fn parse_text_element(&mut self, start: Start, mode: TokenizerMode) {
-        if self.insert_html_element(start).is_some() {
+        if self.open_text_element(start) {
             self.tokenizer.set_mode(mode);
             self.original_mode = self.mode;
             self.mode = Insertion::Text;

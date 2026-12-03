@@ -313,6 +313,14 @@ fn html_breaks_out_of_svg() {
 }
 
 #[test]
+fn p_and_br_end_tags_leave_foreign_content() {
+    assert_eq!(body("<svg></p>x"), "svg{} p{} \"x\"");
+    assert_eq!(body("<svg><g></br>x"), "svg{g{}} br{} \"x\"");
+    // Inside a MathML text integration point the tag stays where it is.
+    assert_eq!(body("<math><mi></p>x"), "math{mi{p{} \"x\"}}");
+}
+
+#[test]
 fn cdata_is_text_in_svg_and_a_comment_elsewhere() {
     assert_eq!(body("<svg><![CDATA[a<b]]></svg>"), "svg{\"a<b\"}");
     assert_eq!(body("<p><![CDATA[a]]>b"), "p{\"b\"}");

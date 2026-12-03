@@ -48,14 +48,16 @@ impl Builder<'_> {
             Tok::Start(start) => match start.name {
                 known::CAPTION => {
                     self.clear_back_to(&TABLE_CONTEXT);
-                    self.push_marker();
-                    self.insert_html_element(start);
-                    self.mode = Insertion::InCaption;
+                    if self.insert_html_element(start).is_some() {
+                        self.push_marker();
+                        self.mode = Insertion::InCaption;
+                    }
                 }
                 known::COLGROUP => {
                     self.clear_back_to(&TABLE_CONTEXT);
-                    self.insert_html_element(start);
-                    self.mode = Insertion::InColumnGroup;
+                    if self.insert_html_element(start).is_some() {
+                        self.mode = Insertion::InColumnGroup;
+                    }
                 }
                 known::COL => {
                     self.clear_back_to(&TABLE_CONTEXT);
@@ -64,8 +66,9 @@ impl Builder<'_> {
                 }
                 name if is_table_section(name) => {
                     self.clear_back_to(&TABLE_CONTEXT);
-                    self.insert_html_element(start);
-                    self.mode = Insertion::InTableBody;
+                    if self.insert_html_element(start).is_some() {
+                        self.mode = Insertion::InTableBody;
+                    }
                 }
                 known::TD | known::TH | known::TR => {
                     self.clear_back_to(&TABLE_CONTEXT);
@@ -88,8 +91,10 @@ impl Builder<'_> {
                     self.insert_void_element(start);
                 }
                 known::FORM => {
-                    if self.form.is_none() {
-                        self.form = self.insert_html_element(start).map(|node| node.id);
+                    if self.form.is_none()
+                        && let Some(form) = self.insert_html_element(start)
+                    {
+                        self.form = Some(form.id);
                         self.pop();
                     }
                 }
@@ -232,8 +237,9 @@ impl Builder<'_> {
         match token {
             Tok::Start(start) if start.name == known::TR => {
                 self.clear_back_to(&TABLE_BODY_CONTEXT);
-                self.insert_html_element(start);
-                self.mode = Insertion::InRow;
+                if self.insert_html_element(start).is_some() {
+                    self.mode = Insertion::InRow;
+                }
             }
             Tok::Start(start) if is_cell(start.name) => {
                 self.clear_back_to(&TABLE_BODY_CONTEXT);
@@ -280,9 +286,10 @@ impl Builder<'_> {
         match token {
             Tok::Start(start) if is_cell(start.name) => {
                 self.clear_back_to(&ROW_CONTEXT);
-                self.insert_html_element(start);
-                self.mode = Insertion::InCell;
-                self.push_marker();
+                if self.insert_html_element(start).is_some() {
+                    self.mode = Insertion::InCell;
+                    self.push_marker();
+                }
             }
             Tok::End(name) if name == known::TR => {
                 self.leave_row(None);

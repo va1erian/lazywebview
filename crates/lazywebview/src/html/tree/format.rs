@@ -2,6 +2,7 @@
 
 use super::{Builder, Open};
 use crate::dom::{LocalName, NodeId};
+use crate::limits::MAX_DOM_DEPTH;
 
 /// An entry of the list: a scope marker (pushed by `<td>`, `<caption>`,
 /// `<applet>`, `<object>`, `<marquee>`, `<template>`) or a formatting
@@ -16,6 +17,12 @@ pub(super) enum Entry {
 /// of `<b id=1><b id=2>…` makes every push compare against every entry, so
 /// without one a hostile mail costs quadratic time. Real mail keeps a handful.
 const MAX_FORMATTING_ENTRIES: usize = 4096;
+
+/// Most bytes of attributes that reopening formatting elements may copy in
+/// one document; after that the copies have none. A page can otherwise make
+/// each of 100,000 nodes carry a copy of one huge attribute, so a megabyte of
+/// input becomes gigabytes. Mail attributes are tens of bytes.
+pub(super) const MAX_CLONED_ATTRIBUTE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Equal elements ("Noah's Ark"): same name, namespace and attributes.
 const EQUAL_ELEMENTS_KEPT: usize = 3;
@@ -42,8 +49,13 @@ impl Builder<'_> {
         if let (true, Some(index)) = (equal >= EQUAL_ELEMENTS_KEPT, earliest) {
             self.formatting.remove(index);
         }
-        if self.formatting.len() >= MAX_FORMATTING_ENTRIES {
-            self.formatting.remove(0);
+        if self.formatting.len() >= MAX_FORMATTING_ENTRIES
+            && let Some(oldest) = self
+                .formatting
+                .iter()
+                .position(|entry| matches!(entry, Entry::Element(_)))
+        {
+            self.formatting.remove(oldest);
         }
         self.formatting.push(Entry::Element(node));
     }
@@ -65,6 +77,10 @@ impl Builder<'_> {
     /// elements an end tag closed implicitly, so text after `</p>` inside
     /// `<b>` is still bold.
     pub(super) fn reconstruct_formatting(&mut self) {
+        // At the depth limit nothing can be reopened (see `insert_element`).
+        if self.stack.len() >= MAX_DOM_DEPTH {
+            return;
+        }
         let Some(&last) = self.formatting.last() else {
             return;
         };
@@ -80,7 +96,7 @@ impl Builder<'_> {
             index -= 1;
         }
         while let Some(&Entry::Element(old)) = self.formatting.get(index) {
-            let attributes = self.attributes_of(old.id);
+            let attributes = self.clone_attributes(old.id);
             let Some(new) = self.insert_element(old.name, old.namespace, attributes) else {
                 return;
             };
@@ -95,7 +111,7 @@ impl Builder<'_> {
     fn is_current_or_marker(&self, entry: Entry) -> bool {
         match entry {
             Entry::Marker => true,
-            Entry::Element(node) => self.in_stack(node.id),
+            Entry::Element(node) => self.is_open(node),
         }
     }
 

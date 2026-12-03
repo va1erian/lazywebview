@@ -90,7 +90,7 @@ impl Builder<'_> {
                 self.stack.remove(node_index);
                 continue;
             };
-            let attributes = self.attributes_of(node.id);
+            let attributes = self.clone_attributes(node.id);
             let Some(id) = self
                 .doc
                 .create_element(node.name, node.namespace, attributes)
@@ -114,7 +114,7 @@ impl Builder<'_> {
         let (parent, before) = self.location_in(common_ancestor);
         self.doc.insert_before(parent, last_node, before);
 
-        let attributes = self.attributes_of(element.id);
+        let attributes = self.clone_attributes(element.id);
         let Some(id) = self
             .doc
             .create_element(element.name, Namespace::Html, attributes)

@@ -55,8 +55,10 @@ impl Builder<'_> {
             name if closes_block(name) => self.close_element_in_scope(name),
             known::FORM => self.form_end(),
             known::P => {
-                if !self.has_in_scope(Scope::Button, known::P) {
-                    self.insert_implied(known::P);
+                if !self.has_in_scope(Scope::Button, known::P)
+                    && self.insert_implied(known::P).is_none()
+                {
+                    return;
                 }
                 self.close_p();
             }

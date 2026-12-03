@@ -183,6 +183,7 @@ impl Builder<'_> {
             id: head,
             name: known::HEAD,
             namespace: Namespace::Html,
+            depth: self.stack.len(),
         };
         self.stack.push(node);
         self.in_head(Tok::Start(start));

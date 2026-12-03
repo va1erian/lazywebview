@@ -189,17 +189,23 @@ impl Builder<'_> {
         }
     }
 
+    /// Pops foreign elements until HTML content (or an integration point,
+    /// which holds it) is current again.
+    fn leave_foreign_content(&mut self) {
+        while let Some(node) = self.current() {
+            if node.namespace == Namespace::Html
+                || is_mathml_text_integration_point(node)
+                || self.is_html_integration_point(node)
+            {
+                break;
+            }
+            self.pop();
+        }
+    }
+
     fn foreign_start(&mut self, start: Start) {
         if breaks_out_of_foreign_content(&start) {
-            while let Some(node) = self.current() {
-                if node.namespace == Namespace::Html
-                    || is_mathml_text_integration_point(node)
-                    || self.is_html_integration_point(node)
-                {
-                    break;
-                }
-                self.pop();
-            }
+            self.leave_foreign_content();
             self.route(Tok::Start(start));
             return;
         }
@@ -235,6 +241,13 @@ impl Builder<'_> {
     }
 
     fn foreign_end(&mut self, name: LocalName) {
+        if matches!(name, known::P | known::BR) {
+            self.leave_foreign_content();
+            // Through the mode, not `route`: inside a MathML text
+            // integration point an end tag would come back here forever.
+            self.process(self.mode, Tok::End(name));
+            return;
+        }
         let wanted = self.doc.names.text(name).to_owned();
         let mut index = self.stack.len();
         while let Some(above) = index.checked_sub(1) {

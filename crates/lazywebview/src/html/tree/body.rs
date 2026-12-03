@@ -139,17 +139,19 @@ impl Builder<'_> {
             name if is_formatting(name) => self.formatting_start(start),
             known::APPLET | known::MARQUEE | known::OBJECT => {
                 self.reconstruct_formatting();
-                self.insert_html_element(start);
-                self.push_marker();
+                if self.insert_html_element(start).is_some() {
+                    self.push_marker();
+                }
                 self.frameset_ok = false;
             }
             known::TABLE => {
                 if self.doc.quirks_mode != QuirksMode::Quirks {
                     self.close_p_in_button_scope();
                 }
-                self.insert_html_element(start);
+                if self.insert_html_element(start).is_some() {
+                    self.mode = Insertion::InTable;
+                }
                 self.frameset_ok = false;
-                self.mode = Insertion::InTable;
             }
             known::AREA | known::BR | known::EMBED | known::IMG | known::KEYGEN | known::WBR => {
                 self.reconstruct_formatting();
@@ -321,7 +323,9 @@ impl Builder<'_> {
 
     fn select_start(&mut self, start: Start) {
         self.reconstruct_formatting();
-        self.insert_html_element(start);
+        if self.insert_html_element(start).is_none() {
+            return;
+        }
         self.frameset_ok = false;
         self.mode = match self.mode {
             Insertion::InTable
