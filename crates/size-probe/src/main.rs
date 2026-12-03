@@ -41,10 +41,14 @@ fn main() {
         std::process::exit(1);
     }
     #[cfg(feature = "engine")]
-    let count = lazywebview::render(&html, &mut Host, 800.0)
-        .list
-        .items
-        .len();
+    let count = lazywebview::render(
+        &html,
+        &mut Host,
+        &lazywebview::RenderOptions::new(800.0, 800.0),
+    )
+    .list
+    .items()
+    .len();
     #[cfg(not(feature = "engine"))]
     let count = html.len();
     println!("{count}");
