@@ -190,7 +190,9 @@ impl Cursor {
             self.top = self.pending;
             self.edge = clamp_px(self.edge + self.pending.resolve());
         }
-        let y = clamp_px(at - self.edge).max(self.bottom);
+        // Clearance can be negative (§9.5.2): the box goes at `at` even if
+        // that overlaps the previous one, which is where it was laid out.
+        let y = clamp_px(at - self.edge);
         self.bottom = clamp_px(y + height.max(0.0));
         self.pending = bottom;
         y

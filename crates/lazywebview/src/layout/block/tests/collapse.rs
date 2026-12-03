@@ -98,3 +98,41 @@ fn negative_margins_subtract_from_the_largest_positive_one() {
     laid.assert_box(wrapper, [0.0, 26.0, 800.0, 16.0]);
     laid.assert_box(inner, [0.0, 26.0, 800.0, 16.0]);
 }
+
+#[test]
+fn floats_among_blocks_stay_inside_their_containing_block() {
+    let mut page = Page::new();
+    let body = page.body;
+    let left = page.element(body, known::DIV, |s| {
+        s.float = crate::style::Float::Left;
+        s.width = px(50.0);
+        s.height = px(10.0);
+    });
+    let centred = page.element(body, known::DIV, |s| {
+        s.width = px(600.0);
+        s.margin.left = LengthAuto::Auto;
+        s.margin.right = LengthAuto::Auto;
+    });
+    let right = page.element(centred, known::DIV, |s| {
+        s.float = crate::style::Float::Right;
+        s.width = px(50.0);
+        s.height = px(10.0);
+    });
+    let laid = page.lay_out(800.0);
+    laid.assert_box(left, [8.0, 8.0, 50.0, 10.0]);
+    laid.assert_box(right, [650.0, 8.0, 50.0, 10.0]);
+}
+
+#[test]
+fn a_container_wider_than_the_root_does_not_narrow_its_formatting_contexts() {
+    let mut page = Page::new();
+    let body = page.body;
+    let wide = page.element(body, known::DIV, |s| s.width = px(600.0));
+    let clipped = page.element(wide, known::DIV, |s| {
+        s.overflow_x = Overflow::Hidden;
+        s.overflow_y = Overflow::Hidden;
+        s.height = px(16.0);
+    });
+    let laid = page.lay_out(480.0);
+    laid.assert_box(clipped, [8.0, 8.0, 600.0, 16.0]);
+}

@@ -47,18 +47,18 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
         return IntrinsicWidths::default();
     };
     let style = cx.styles.get(style);
-    let horizontal = extras(style, 0.0).0;
+    let pb = extras(style, 0.0);
     let width = match source(cx, node) {
         Source::Alt(text) => alt_line(cx, style, text).size().width,
         Source::Natural(natural) => {
-            let mut constraints = Constraints::of(style, 0.0, None, (0.0, 0.0));
+            let mut constraints = Constraints::of(style, 0.0, None, pb);
             constraints.width = None;
             constraints.min_width = 0.0;
             constraints.max_width = MAX_COORDINATE;
             used_size(natural, &constraints).width
         }
     };
-    let width = clamp_px(width + horizontal);
+    let width = clamp_px(width + pb.0);
     IntrinsicWidths {
         min: width,
         max: width,
@@ -126,6 +126,18 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         margin: edges.margin,
         baselines: text.map(|(_, baselines)| baselines),
     }
+}
+
+/// Whether `id` is an inline image shown as its alt text, whose `width`
+/// and `height` therefore do not apply: intrinsic sizing must not apply
+/// them either.
+pub fn is_inline_alt_text(cx: &mut LayoutContext<'_>, id: BoxId) -> bool {
+    let Some((node, style)) = parts(cx, id) else {
+        return false;
+    };
+    let style = cx.styles.get(style);
+    let inline = style.float != Float::None || style.display.is_inline_level();
+    inline && matches!(source(cx, node), Source::Alt(_))
 }
 
 fn parts(cx: &LayoutContext<'_>, id: BoxId) -> Option<(NodeId, StyleId)> {

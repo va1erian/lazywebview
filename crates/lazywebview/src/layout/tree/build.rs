@@ -115,23 +115,29 @@ impl Builder<'_> {
             self.tree.set_root(id);
             return id;
         };
-        let computed = styles.get(style);
-        let container = is_block_level(kind, computed)
+        let block_level = is_block_level(kind, styles.get(style));
+        let container = block_level
             .then(|| self.block_container_around(parent))
             .flatten();
         let into = match container {
             Some(container) => {
                 self.cut_inlines(container, parent);
-                container
+                self.open.get(container).and_then(|o| o.id)
             }
             None => {
                 self.continue_cut_inlines(parent);
-                parent
+                let parent_box = self.open.get(parent).and_then(|o| o.id);
+                if block_level && self.is_inline(parent) {
+                    parent_box.map(|inline| self.inline_block_in(inline, styles))
+                } else {
+                    parent_box
+                }
             }
         };
-        if let Some(into) = self.open.get(into).and_then(|o| o.id) {
+        if let Some(into) = into {
             self.tree.append(into, id);
         }
+        let computed = styles.get(style);
         if kind == BoxKind::Block && computed.display == Display::ListItem {
             let marker = self
                 .counters
@@ -145,6 +151,18 @@ impl Builder<'_> {
             }
         }
         id
+    }
+
+    /// An anonymous inline-block appended to the inline box `inline`, for a
+    /// block-level box that cannot leave it (no block container encloses
+    /// the inline, as inside a table part, or the continuation budget is
+    /// spent): inline content then never holds a block-level box.
+    fn inline_block_in(&mut self, inline: BoxId, styles: &mut Styles) -> BoxId {
+        let style = self.tree.get(inline).map_or(StyleId(0), |b| b.style);
+        let style = styles.anonymous(style, Display::InlineBlock);
+        let wrapper = self.tree.push(LayoutBox::new(BoxKind::Block, None, style));
+        self.tree.append(inline, wrapper);
+        wrapper
     }
 
     fn is_inline(&self, index: usize) -> bool {

@@ -185,3 +185,25 @@ fn deep_inlines_split_by_many_blocks_stay_bounded() {
     assert!(tree.len() <= page.document.len() + MAX_NODES + 400);
     assert!(tree.len() > 200 * 200);
 }
+
+#[test]
+fn a_block_that_cannot_leave_its_inline_gets_an_inline_block() {
+    let mut page = Page::new();
+    let body = page.body;
+    let table = page.element(body, known::TABLE, |_| {});
+    let span = page.element(table, known::SPAN, |_| {});
+    page.text(span, "a");
+    let block = page.element(span, known::DIV, |_| {});
+    let tree = tree_of(&page);
+    let span_box = crate::layout::block::fixture::box_of(&tree, span);
+    let wrapper = some(tree.children(span_box).nth(1));
+    assert_eq!(kids(&tree, wrapper), [(BoxKind::Block, Some(block), false)]);
+    assert_eq!(some(tree.get(wrapper)).node, None);
+    let mut styles = page.styles();
+    let tree = build(&page.document, &mut styles);
+    let wrapper = some(tree.children(span_box).nth(1));
+    assert_eq!(
+        styles.get(some(tree.get(wrapper)).style).display,
+        Display::InlineBlock
+    );
+}

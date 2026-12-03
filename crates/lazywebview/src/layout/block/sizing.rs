@@ -26,6 +26,7 @@
 
 use super::super::context::{IntrinsicWidths, LayoutContext, Sizing, Space};
 use super::super::fragment::BoxEdges;
+use super::super::replaced;
 use super::super::tree::{BoxId, BoxKind};
 use crate::geom::{Edges, Point};
 use crate::limits::{MAX_COORDINATE, clamp_px};
@@ -222,6 +223,9 @@ pub fn contribution(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
     let border = border(style);
     let padding = padding(style, 0.0);
     let extras = clamp_px(border.left + border.right + padding.left + padding.right);
+    if kind == BoxKind::Replaced && replaced::is_inline_alt_text(cx, id) {
+        return outer(cx.intrinsic_widths(id), style);
+    }
     let absolute_width = match style.width {
         LengthAuto::Length(width) if width.is_absolute() => Some(width.px),
         _ => None,
@@ -246,11 +250,16 @@ pub fn contribution(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
     if kind == BoxKind::Replaced && is_compressible(style) {
         min = 0.0;
     }
+    outer(IntrinsicWidths { min, max }, style)
+}
+
+/// A border-box contribution plus the box's absolute margins.
+fn outer(widths: IntrinsicWidths, style: &ComputedStyle) -> IntrinsicWidths {
     let margins =
         clamp_px(length_or_zero(style.margin.left, 0.0) + length_or_zero(style.margin.right, 0.0));
     IntrinsicWidths {
-        min: clamp_px(min + margins).max(0.0),
-        max: clamp_px(max + margins).max(0.0),
+        min: clamp_px(widths.min + margins).max(0.0),
+        max: clamp_px(widths.max + margins).max(0.0),
     }
 }
 

@@ -27,6 +27,9 @@ pub(super) struct Container {
     pub frame: Frame,
     /// Formatting-context x of its content box.
     pub x: f32,
+    /// The content width of its formatting context's root: where a float
+    /// context's room ends when no float is in the way.
+    pub root_width: f32,
     /// What percentage heights inside it resolve against.
     pub containing_height: Option<f32>,
 }
@@ -188,6 +191,7 @@ pub(super) fn in_flow(
     let container = Container {
         id,
         x: clamp_px(parent.x + frame.margin.left + origin.x),
+        root_width: parent.root_width,
         containing_height: children_containing_height(
             cx,
             id,
@@ -340,7 +344,10 @@ fn independent(
 ) -> (f32, Option<Baselines>) {
     let width = container.frame.content_width();
     let cleared = clearance(style, cursor, floats, container);
-    let top = cleared.unwrap_or_else(|| cursor.position());
+    let top = cleared.unwrap_or_else(|| {
+        let above = cursor.above();
+        above.resolved(above.strut.join(Strut::of(top_margin(style, container))))
+    });
     let (shift, available) = beside_floats(container, floats.room(top, 0.0));
     let sizing = if kind == BoxKind::Table {
         Sizing::FitContent
@@ -378,15 +385,29 @@ fn independent(
 
 /// How far floats push a box that establishes a formatting context right
 /// of the container's content-box left edge, and the width they leave it.
+/// Where no float intrudes the room reaches the root's edge, which must not
+/// narrow a container wider than the root.
 fn beside_floats(container: &Container, room: Room) -> (f32, f32) {
     let width = container.frame.content_width();
-    let left = clamp_px(room.left - container.x).clamp(0.0, width);
-    let right = clamp_px(room.left + room.width - container.x).clamp(left, width);
-    (left, right - left)
+    let left = if room.left > 0.0 {
+        clamp_px(room.left - container.x).max(0.0).min(width)
+    } else {
+        0.0
+    };
+    let room_right = clamp_px(room.left + room.width);
+    let right = if room_right < container.root_width {
+        clamp_px(room_right - container.x).min(width)
+    } else {
+        width
+    };
+    (left, (right - left).max(0.0))
 }
 
 /// Lays out a float found among blocks and has the float context place it
-/// where the next block would start.
+/// where the next block would start. While the container's top margin is
+/// still open that is a guess: a larger margin collapsing in later moves
+/// the content down but not the float's record in the context (Chrome
+/// defers placing such floats; left for C4 with the real float context).
 fn float(
     cx: &mut LayoutContext<'_>,
     id: BoxId,
@@ -411,10 +432,15 @@ fn float(
         height: clamp_px(laid.size.height + laid.margin.top + laid.margin.bottom).max(0.0),
     };
     let at = floats.place(style.float, margin_box, cursor.position());
+    // `place` knows the root's edges, not the container's: keep the float
+    // inside its containing block.
+    let x = clamp_px(at.x - container.x)
+        .min(width - margin_box.width)
+        .max(0.0);
     let origin = container.frame.content_origin();
     kids.push(Child {
         offset: Point {
-            x: clamp_px(origin.x + at.x - container.x + laid.margin.left),
+            x: clamp_px(origin.x + x + laid.margin.left),
             y: clamp_px(origin.y + at.y - cursor.content_top() + laid.margin.top),
         },
         fragment: laid.fragment,

@@ -231,6 +231,47 @@ fn a_percentage_max_width_makes_an_image_compressible() {
     });
 }
 
+/// Intrinsic sizing agrees with layout: a border-box height is taken off
+/// its padding before the ratio gives the width, and an inline image shown
+/// as alt text contributes the text, not its `width`.
+#[test]
+fn intrinsic_sizes_match_the_laid_out_box() {
+    let mut page = Page::new();
+    let body = page.body;
+    let padded = image(&mut page, body, &[(known::SRC, "wide.png")], |s| {
+        s.box_sizing = crate::style::BoxSizing::BorderBox;
+        s.height = px(100.0);
+        s.padding = crate::layout::block::fixture::sides(LengthPercentage::px(10.0));
+    });
+    let logo = image(
+        &mut page,
+        body,
+        &[(known::SRC, BROKEN), (known::ALT, "Logo")],
+        |s| {
+            s.width = px(600.0);
+        },
+    );
+    let mut host = host();
+    host.images.push((
+        "wide.png",
+        Size {
+            width: 200.0,
+            height: 100.0,
+        },
+    ));
+    page.with_context(&mut host, |cx| {
+        let padded = box_of(cx.boxes, padded);
+        let laid = cx.layout(padded, inline_space(784.0));
+        let widths = sizing::contribution(cx, padded);
+        assert_eq!(
+            (laid.size.width, widths.min, widths.max),
+            (180.0, 180.0, 180.0)
+        );
+        let logo = sizing::contribution(cx, box_of(cx.boxes, logo));
+        assert_eq!((logo.min, logo.max), (80.0, 80.0));
+    });
+}
+
 fn constraints() -> Constraints {
     Constraints {
         width: None,
