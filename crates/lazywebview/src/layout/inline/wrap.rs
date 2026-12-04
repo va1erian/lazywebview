@@ -378,7 +378,7 @@ impl Breaker {
     /// nothing in them, even past the line's end: Chrome breaks after them,
     /// so their edges do not shift the next line (`inline-empty-box-line-end`).
     /// A box that opens there and holds content starts the next line
-    /// (Chrome keeps its start edge on a line with room left: `KNOWN.md`).
+    /// (on a line already full, Chrome keeps its start edge: `KNOWN.md`).
     fn take_ends(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>) {
         let pieces = &cx.prepared.pieces;
         let end = empty_boxes_end(pieces, self.position);
