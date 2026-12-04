@@ -8,24 +8,40 @@
 //! element gets a style, `display: none` subtrees included, because Chrome's
 //! `getComputedStyle` reports one for them and the dump compares it.
 //!
-//! Track B owns this directory: the UA style sheets (standards and quirks),
-//! presentational attributes as zero-specificity author rules, selector
-//! matching, `!important`, inheritance and computing values (including
-//! `currentcolor`, `em`, blockification, border widths that compute to 0
-//! under `border-style: none`). Until it lands, [`cascade`] gives every
-//! element initial values and a `display` from the minimal tag table in
-//! `ua.rs`.
+//! The pieces: the UA style sheets (`ua.rs`, standards and quirks), the
+//! author sheets from `<style>` (`sheets.rs`), rules bucketed for lookup
+//! (`index.rs`) and matched right to left (`matching.rs`), presentational
+//! attributes as zero-specificity hints (`hints.rs`), the cascade order
+//! (`cascade.rs`), and computing values (`compute.rs`, `font.rs`).
 
+mod cascade;
+mod compute;
 pub mod computed;
+mod convert;
+mod font;
+mod hints;
+mod index;
+mod inherit;
 pub mod keywords;
+mod legacy;
+mod matching;
+mod sheets;
+mod table_hints;
 mod ua;
+mod values;
+mod winners;
+
+#[cfg(test)]
+mod cascade_tests;
+#[cfg(test)]
+mod test_dom;
 
 pub use computed::{BackgroundId, ComputedStyle, FontFamilyId};
 pub use keywords::*;
 
 use crate::css::MediaEnvironment;
 use crate::css::value::Gradient;
-use crate::dom::{Document, Edge, NodeData, NodeId};
+use crate::dom::{Document, NodeId};
 
 /// An index into [`Styles`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -114,32 +130,7 @@ impl Styles {
 
 /// Computes the style of every element of `document` for a viewport.
 pub fn cascade(document: &Document, media: &MediaEnvironment) -> Styles {
-    let _ = media;
-    let mut styles = Styles::new(document.len());
-    for edge in document.traverse(document.root()) {
-        let Edge::Open(node) = edge else {
-            continue;
-        };
-        let parent = document.parent(node).and_then(|p| styles.of(p));
-        match document.node(node).map(|n| &n.data) {
-            Some(NodeData::Element(element)) => {
-                let inherited = parent.map_or(ComputedStyle::INITIAL, |p| *styles.get(p));
-                let style = ComputedStyle {
-                    display: ua::display(element),
-                    ..ComputedStyle::inheriting(&inherited)
-                };
-                let id = styles.push(style);
-                styles.assign(node, id);
-            }
-            Some(NodeData::Text(_)) => {
-                if let Some(parent) = parent {
-                    styles.assign(node, parent);
-                }
-            }
-            _ => {}
-        }
-    }
-    styles
+    cascade::run(document, media)
 }
 
 #[cfg(test)]
