@@ -125,7 +125,11 @@ impl Handler {
         }
         // Windows hands back black for a window it did not draw, which is
         // what a locked desktop or a running screen saver does to it.
-        if pixels.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]) {
+        if pixels
+            .iter()
+            .enumerate()
+            .all(|(i, &byte)| i % 4 == 3 || byte == 0)
+        {
             return Err("the capture is entirely black: the desktop is not drawing (is the screen locked or a screen saver running?)".into());
         }
         Ok(Some(RgbaImage {

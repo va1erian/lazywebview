@@ -70,7 +70,7 @@ pub(super) fn rounded(rect: RectF, radii: &Radii) -> Option<RoundedRect> {
 
 /// How far a cubic Bézier's control points sit along a quarter ellipse's
 /// tangents to trace it to within 0.03%.
-const KAPPA: f32 = 0.552_284_75;
+const KAPPA: f32 = 0.552_284_8;
 
 /// The outline of `round` as a path, for corners that differ.
 ///
