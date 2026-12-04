@@ -92,3 +92,37 @@ After ticket 2 has landed (both touch `style/computed.rs`): **rtl
 inline-blocks** (row 4, `layout/inline/placer.rs` plus the `direction`
 property), and **absolute positioning** (row 11, `layout/block`), which no
 mail needs yet. m11 waits for the floats track.
+
+## Narrow pane, 320 px (J1)
+
+esMail's reading pane is often about 320 px wide, so the harness now takes
+`--widths 320` (opt-in: see `lw.py`'s help). Scored here, fixed mode, against
+references captured at 320 px:
+
+- `m01`..`m14`: every mail is 1.000 on every layer except m02 (layout 0.999,
+  text 0.990: zero-size rectangles, `KNOWN.md`), m11 (text 0.909 before,
+  1.000 after) and m14 (layout 0.992, text 0.962 before, 1.000 / 1.000 after).
+- `e01`, a marketing mail among esMail's test fixtures, kept out of this
+  repository, in two forms: as the mail has it, and as esMail's
+  `render_message` sanitises it. Both forms score alike. With the
+  harness's placeholder images (loaded, 1 × 1) every layer is 1.000 at 320,
+  480 and 800 once the reference is right (below), except text 0.984 at 800
+  before the hyphen fix. With images blocked, as in the pane, layout is 0.998
+  at all three widths (one inline box, row 18), text 1.000.
+
+Before the harness fix the same mail scored layout 0.12–0.15, text 0.06–0.08,
+which was the reference's fault, not the engine's.
+
+The empty band esMail showed at the top of e01 in a narrow pane is in
+Chrome's render too, with images blocked: it is the mail's, not the
+engine's. lazywebview draws the content below it where Chrome does (1 px
+apart before row 15's fix, exact after).
+
+| # | Fixture | Module | Cause | Status |
+|---|---|---|---|---|
+| 13 | `css-important-font-family` | harness (`tools/reference.py`) | The fixed-font rule `*{font-family:LwFixed!important}` loses to any stylesheet rule `x{font-family:y!important}` with a higher specificity, so Chrome's reference used real fonts there and lwv did not. | Fixed: the rule sits in a cascade layer, which beats every unlayered `!important`. |
+| 14 | `inline-break-hyphen-digit` | `layout/inline/breaks.rs` | Chrome breaks after a hyphen before a digit when a letter or digit comes before the hyphen (`2024-2025`), and its ASCII table differs from ours in 365 of 8836 pairs (measured pair by pair): after `-` and `?` it allows a break before most punctuation, and a letter or digit never breaks before `(`. | Fixed. e01 at 800, m11 and m14 at 320. |
+| 15 | `inline-images-unloaded-ratio`, `inline-images-unloaded-quirks` | `layout/replaced*` | An unloaded image keeps the box its `width` and `height` attributes' ratio give it when the page says `height:auto` (esMail's wrapper says so for every image); an inline one without that loses its `width`; in quirks mode one side copies the other. We sized from CSS only. | Fixed. e01 with images blocked: a 1 × 1 tracker was 1 × 0. |
+| 16 | `inline-images-unloaded-baseline` | `layout/replaced*` | Such a ratio-sized inline image is aligned on its bottom edge for us, on its fallback content's baseline in Chrome: lines 3 px taller. | Open (`KNOWN.md`). |
+| 17 | `inline-box-around-empty-block` | `dump/` | When all of an element's fragments are empty, Chrome's box is the first, ours the union. | Open, not this ticket's files (`KNOWN.md`). |
+| 18 | (e01, blocked images) | `dump/` | Row 17's case: a link around an unloaded `alt=""` block image. Invisible. | Open. |

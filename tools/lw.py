@@ -12,6 +12,14 @@
     list  [names] [--mode M]   recorded scores per fixture, worst first
 
 `names` are fixture names or prefixes (`m07`, `table-`); none means all.
+A name may also be the path of a page kept outside the repository (a mail as
+a host sanitised it): its references go in a `ref` folder beside it, and it
+never enters the scoreboard.
+
+Fixtures are scored at 800 and 480 px. `--widths 320,480,800` adds a narrow
+reading pane; 320 is opt-in, so CI and the scoreboard's ratchet do not pay
+for it, and a fixture that pins a narrow-pane bug reproduces it in a box of
+that width at the default widths.
 See AGENTS.md for how these fit together.
 """
 
@@ -63,6 +71,8 @@ def main():
         print(compare.view(fixture, args.width, args.mode, args.y, args.h))
     elif args.command == "score":
         chosen = paths.fixtures(args.names)
+        if args.update and any(ref_dir not in (paths.MICRO_REF, paths.MAIL_REF) for _, _, ref_dir in chosen):
+            raise SystemExit("score --update records corpus fixtures only, not pages named by path")
         engine.run_all(chosen, args.widths, args.modes)
         sys.exit(compare.scoreboard(chosen, args.widths, args.modes, args.check, args.update))
     elif args.command == "size":

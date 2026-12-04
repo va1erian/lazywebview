@@ -55,12 +55,23 @@ def fixtures(names=()):
     chosen, unmatched = [], []
     for name in names:
         matches = [f for f in found if f[0] == name] or [f for f in found if f[0].startswith(name)]
+        if not matches and name.lower().endswith((".html", ".htm")) and Path(name).is_file():
+            matches = [outside_page(Path(name))]
         if not matches:
             unmatched.append(name)
         chosen += [m for m in matches if m not in chosen]
     if unmatched:
         raise SystemExit(f"no fixture matches {', '.join(unmatched)}")
     return chosen
+
+
+def outside_page(path):
+    """A page kept outside the repository (a mail as a host sanitised it, say),
+    named by its path: its references go in a `ref` folder beside it, so
+    nothing derived from it lands in the repository. Its name is prefixed so
+    that its outputs and scores never pass for a fixture's."""
+    path = path.resolve()
+    return (f"page-{path.stem}", path, path.parent / "ref")
 
 
 _MODES_MARKER = re.compile(r"<!--\s*lw-modes:\s*([a-z, ]+?)\s*-->")

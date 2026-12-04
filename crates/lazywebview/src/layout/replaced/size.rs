@@ -49,11 +49,18 @@ pub struct Constraints {
 }
 
 impl Constraints {
-    /// From `style`, percentages of `width` and of `height` (`None`: a
-    /// percentage height is `auto`, §10.5), with the box's horizontal and
-    /// vertical borders plus paddings `extras` taken off under
-    /// `box-sizing: border-box`.
-    pub fn of(style: &ComputedStyle, width: f32, height: Option<f32>, extras: (f32, f32)) -> Self {
+    /// From `style` with `sizes` for its `width` and `height` (the computed
+    /// ones, or an unloaded image's: `unloaded.rs`), percentages of `width`
+    /// and of `height` (`None`: a percentage height is `auto`, §10.5), with
+    /// the box's horizontal and vertical borders plus paddings `extras`
+    /// taken off under `box-sizing: border-box`.
+    pub fn of(
+        style: &ComputedStyle,
+        sizes: (LengthAuto, LengthAuto),
+        width: f32,
+        height: Option<f32>,
+        extras: (f32, f32),
+    ) -> Self {
         let content = |value: f32, extras: f32| match style.box_sizing {
             BoxSizing::ContentBox => clamp_px(value).max(0.0),
             BoxSizing::BorderBox => clamp_px(value - extras).max(0.0),
@@ -68,8 +75,8 @@ impl Constraints {
         let min_width = auto(style.min_width, horizontal).unwrap_or(0.0);
         let min_height = auto(style.min_height, vertical).unwrap_or(0.0);
         Constraints {
-            width: auto(style.width, horizontal),
-            height: auto(style.height, vertical),
+            width: auto(sizes.0, horizontal),
+            height: auto(sizes.1, vertical),
             min_width,
             max_width: max(style.max_width, horizontal)
                 .unwrap_or(MAX_COORDINATE)
