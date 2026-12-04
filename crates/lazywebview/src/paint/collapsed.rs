@@ -187,7 +187,8 @@ fn lines(values: impl Iterator<Item = f32>) -> Vec<f32> {
 fn span(xs: &[f32], left: f32, right: f32) -> std::ops::Range<usize> {
     let start = xs.partition_point(|&x| x < left - EPSILON);
     let end = xs.partition_point(|&x| x < right - EPSILON);
-    start..end.max(start)
+    // A non-finite edge was dropped from `xs`; never run past the last column.
+    start..end.min(xs.len().saturating_sub(1)).max(start)
 }
 
 /// Per row, its row group and whether it is the group's first or last.
