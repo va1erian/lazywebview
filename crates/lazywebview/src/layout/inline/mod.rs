@@ -29,22 +29,23 @@ mod items;
 mod line_box;
 mod pieces;
 mod placer;
+mod resolve;
 #[cfg(test)]
 mod tests;
 mod wrap;
 
-use self::items::{ItemKind, Items, face_of, line_height};
+use self::items::{Items, face_of, line_height};
 use self::line_box::Vertical;
-use self::pieces::{Measure, Piece};
+use self::pieces::{Measure, Piece, PieceKind};
 use self::placer::Placer;
+use self::resolve::resolve;
 use self::wrap::{Breaker, Kind, Placed};
-use super::block::sizing;
-use super::context::{Baselines, IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
+use super::context::{Baselines, IntrinsicWidths, LayoutContext};
 use super::float::FloatContext;
 use super::fragment::{BoxEdges, Child};
 use super::tree::BoxId;
 use crate::dom::QuirksMode;
-use crate::geom::{Edges, Point};
+use crate::geom::Point;
 use crate::limits::clamp_px;
 use crate::style::{ComputedStyle, StyleId, TextAlign};
 
@@ -81,6 +82,12 @@ pub struct Lines<'f> {
     /// The container's content-box top-left in the coordinates of the
     /// formatting context's root, which is where `floats` measures from.
     pub origin: Point,
+    /// What percentage heights of atomic inlines resolve against.
+    pub containing_height: Option<f32>,
+    /// Hold the floats for block layout to place
+    /// ([`FloatContext::hold`]): the container has no line box and its
+    /// top margin is still open.
+    pub hold: bool,
     pub floats: &'f mut FloatContext,
 }
 
@@ -113,6 +120,16 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, container: BoxId) -> Intrins
     widths
 }
 
+/// Whether the inline content of `container` makes a line box
+/// ([`Items::make_a_line`]): one with only floats and collapsed white space
+/// lets the margins around it collapse through.
+pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId) -> bool {
+    let prepared = take(cx, container);
+    let found = prepared.items.make_a_line(cx.styles);
+    put_back(cx, prepared, container);
+    found
+}
+
 /// The prepared content of `container`, out of the cache while it is used
 /// (layout reenters the context for atomic inlines).
 fn take(cx: &mut LayoutContext<'_>, container: BoxId) -> Prepared {
@@ -139,77 +156,6 @@ fn put_back(cx: &mut LayoutContext<'_>, prepared: Prepared, container: BoxId) {
     }
 }
 
-/// What one layout of a container's lines resolves for each item.
-struct Resolved {
-    /// See [`wrap::Context::widths`].
-    widths: Vec<f32>,
-    /// An inline box's used edges, on its `Open` item.
-    edges: Vec<BoxEdges>,
-    /// An atomic inline's or float's layout.
-    atoms: Vec<Option<Laid>>,
-}
-
-fn resolve(cx: &mut LayoutContext<'_>, prepared: &Prepared, base: f32) -> Resolved {
-    let count = prepared.items.items.len();
-    let mut resolved = Resolved {
-        widths: vec![0.0; count],
-        edges: vec![BoxEdges::default(); count],
-        atoms: vec![None; count],
-    };
-    let styles = cx.styles;
-    for (index, item) in prepared.items.items.iter().enumerate() {
-        let style = styles.get(item.style);
-        let (width, edges, atom) = match item.kind {
-            ItemKind::Open | ItemKind::Close => {
-                let edges = inline_edges(style, base);
-                let width = if item.kind == ItemKind::Open {
-                    edges.margin.left + edges.border.left + edges.padding.left
-                } else {
-                    edges.margin.right + edges.border.right + edges.padding.right
-                };
-                (clamp_px(width), edges, None)
-            }
-            ItemKind::Atomic | ItemKind::Float => {
-                let space = Space {
-                    containing_width: base,
-                    available_width: base,
-                    containing_height: None,
-                    sizing: Sizing::FitContent,
-                };
-                let laid = cx.layout(item.layout_box, space);
-                let width = clamp_px(laid.margin.left + laid.size.width + laid.margin.right);
-                (width, BoxEdges::default(), Some(laid))
-            }
-            _ => (0.0, BoxEdges::default(), None),
-        };
-        if let Some(slot) = resolved.widths.get_mut(index) {
-            *slot = width;
-        }
-        if let Some(slot) = resolved.edges.get_mut(index) {
-            *slot = edges;
-        }
-        if let Some(slot) = resolved.atoms.get_mut(index) {
-            *slot = atom;
-        }
-    }
-    resolved
-}
-
-/// An inline box's margins, borders and paddings, percentages of `base`.
-fn inline_edges(style: &ComputedStyle, base: f32) -> BoxEdges {
-    let margin = |m| sizing::length_or_zero(m, base);
-    BoxEdges {
-        margin: Edges {
-            top: margin(style.margin.top),
-            right: margin(style.margin.right),
-            bottom: margin(style.margin.bottom),
-            left: margin(style.margin.left),
-        },
-        border: sizing::border(style),
-        padding: sizing::padding(style, base),
-    }
-}
-
 /// Lays the lines out; returns the container (for putting the prepared
 /// content back) and the result.
 fn lay_out(
@@ -224,7 +170,7 @@ fn lay_out(
     let style = styles.get(style_id);
     let root_face = face_of(cx, style);
     let strut = line_height(style, &root_face);
-    let resolved = resolve(cx, prepared, lines.width);
+    let resolved = resolve(cx, prepared, lines.width, lines.containing_height);
     let context = wrap::Context {
         prepared,
         styles,
@@ -252,8 +198,8 @@ fn lay_out(
         styles,
         origin: lines.origin,
         width: lines.width,
+        hold: lines.hold,
         top: 0.0,
-        line_top: 0.0,
         room: (0.0, lines.width),
         deferred: Vec::new(),
         out,
@@ -270,6 +216,8 @@ fn lay_out(
         )
         .saturating_add(1024);
     let mut spent = 0usize;
+    // Floats of its own may narrow a line once it has started.
+    let has_floats = prepared.pieces.iter().any(|p| p.kind == PieceKind::Float);
     let mut y = 0.0f32;
     while !breaker.done(&context) {
         if spent > budget {
@@ -277,6 +225,7 @@ fn lay_out(
         }
         placer.start_line(y, strut);
         let available = placer.room.1;
+        let checkpoint = (has_floats || placer.narrowed()).then(|| breaker.checkpoint());
         let Some(line) = breaker.next_line(
             &context,
             &mut Measure {
@@ -290,6 +239,18 @@ fn lay_out(
         ) else {
             break;
         };
+        // A line whose first content does not fit beside the floats moves
+        // down to where it does (CSS 2.1 §9.5), or below them.
+        if let Some(checkpoint) = checkpoint
+            && line.width > placer.room.1.min(available) + wrap::EPSILON
+        {
+            let lower = placer.fit(line.width, strut);
+            if lower > y {
+                breaker.restore(checkpoint);
+                y = lower;
+                continue;
+            }
+        }
         let empty = is_empty(&placed, &resolved.edges);
         vertical.compute(&vertical_parts, &placed, empty);
         let (left, width) = placer.room;

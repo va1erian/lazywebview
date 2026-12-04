@@ -16,10 +16,12 @@
 //! constant work, and placing one walks down past each band at most once
 //! over a render, so a page of many floats stays near linear.
 
+mod held;
 mod side;
 #[cfg(test)]
 mod tests;
 
+pub use self::held::Held;
 use self::side::{Side, Window};
 use crate::geom::{Point, Size};
 use crate::limits::{MAX_COORDINATE, clamp_px};
@@ -57,6 +59,9 @@ pub struct FloatContext {
     /// The top of the last float placed: no later float goes higher
     /// (§9.5.1 rule 5).
     floor: f32,
+    /// Floats waiting for their container's top ([`held`]), in document
+    /// order.
+    held: Vec<Held>,
 }
 
 impl FloatContext {
@@ -67,6 +72,7 @@ impl FloatContext {
             left: Side::default(),
             right: Side::default(),
             floor: -MAX_COORDINATE,
+            held: Vec::new(),
         }
     }
 

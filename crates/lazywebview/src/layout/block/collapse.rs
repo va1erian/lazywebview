@@ -194,17 +194,24 @@ impl Cursor {
     /// formatting-context y `at`, and nothing above collapses with its top
     /// margin (§9.5.2). Returns its border-box top from the content-box top.
     pub fn place_cleared(&mut self, at: f32, height: f32, bottom: Strut) -> f32 {
-        if self.open {
-            self.edge = self.above().resolved(self.pending);
-            self.open = false;
-            self.top = self.pending;
-        }
+        self.close();
         // Clearance can be negative (§9.5.2): the box goes at `at` even if
         // that overlaps the previous one, which is where it was laid out.
         let y = clamp_px(at - self.edge);
         self.bottom = clamp_px(y + height.max(0.0));
         self.pending = bottom;
         y
+    }
+
+    /// Resolves the container's top margin where the margins pending now
+    /// put it: what comes next no longer collapses through its top.
+    pub fn close(&mut self) {
+        if self.open {
+            self.edge = self.above().resolved(self.pending);
+            self.open = false;
+            self.top = self.pending;
+            self.pending = Strut::default();
+        }
     }
 
     /// Whether nothing has resolved the container's top margin.

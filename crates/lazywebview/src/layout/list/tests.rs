@@ -129,11 +129,12 @@ fn laid(style: impl FnOnce(&mut crate::style::ComputedStyle)) -> (LaidMarker, St
 fn an_outside_text_marker_ends_at_the_content_edge() {
     let (laid, drawn) = laid(|s| s.inherited.list_style_type = ListStyleType::Decimal);
     assert_eq!(drawn, "1. ");
+    // LwFixed's 12.8 px ascent rounds to 13, as inline layout's does.
     assert_eq!(
-        (laid.x, laid.advance, laid.baseline, laid.height),
-        (-48.0, 0.0, 12.8, 16.0)
+        (laid.x, laid.width, laid.advance, laid.baseline, laid.height),
+        (-48.0, 48.0, 0.0, 13.0, 16.0)
     );
-    let child = marker::outside(&laid, 40.0, 12.8);
+    let child = marker::outside(&laid, 40.0, 13.0);
     assert_eq!((child.offset.x, child.offset.y), (-8.0, 0.0));
 }
 

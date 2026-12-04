@@ -19,6 +19,7 @@
 //! resolve percentages against the cell's content box.
 
 mod collapse;
+mod floats;
 mod flow;
 pub mod sizing;
 
@@ -108,7 +109,6 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let container = Container {
         id,
         x: 0.0,
-        root_width: frame.content_width(),
         containing_height,
         frame,
     };

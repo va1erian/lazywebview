@@ -13,18 +13,20 @@
 //! - Preserved newlines become [`ItemKind::Newline`] items.
 //! - Atomic inlines stand in the text as U+FFFC, so that UAX #14 sees them
 //!   (it allows a break on both sides).
-//! - An outside list marker is skipped: `list.rs` places it.
+//! - An inside list marker is an atomic inline; an outside one is
+//!   skipped: block layout places it.
 
 use std::ops::Range;
 
 use super::super::tree::{BoxId, BoxKind};
 use crate::dom::NodeId;
 use crate::host::{FontId, FontRequest, Host};
+use crate::layout::block::sizing;
 use crate::layout::context::LayoutContext;
 use crate::limits::{MAX_FONT_SIZE, clamp_px};
 use crate::style::computed::LineHeight;
 use crate::style::{
-    ComputedStyle, Float, FontStyle, ListStylePosition, StyleId, TextTransform, WhiteSpace,
+    ComputedStyle, Float, FontStyle, ListStylePosition, StyleId, Styles, TextTransform, WhiteSpace,
 };
 
 /// Distinct faces remembered while building one container's items; past
@@ -64,13 +66,14 @@ impl Face {
 /// What an item is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
-    /// Text of one text box (or an inside marker), in [`Item::text`].
+    /// Text of one text box, in [`Item::text`].
     Text,
     /// An inline box starts.
     Open,
     /// An inline box ends.
     Close,
-    /// An inline-block, inline table or inline image, laid out on its own.
+    /// An inline-block, inline table, inline image or inside list marker,
+    /// laid out on its own.
     Atomic,
     /// `<br>`.
     Break,
@@ -107,6 +110,36 @@ impl Items {
             .get(range.start as usize..range.end as usize)
             .unwrap_or("")
     }
+
+    /// Whether the items make a line box (CSS 2.1 §9.4.2): text other than
+    /// white space that collapses, an atomic inline, a break, or an inline
+    /// box with horizontal margins, borders or paddings. Floats make none.
+    pub fn make_a_line(&self, styles: &Styles) -> bool {
+        self.items.iter().any(|item| {
+            let style = styles.get(item.style);
+            match item.kind {
+                ItemKind::Text => {
+                    let text = self.text(&item.text);
+                    let collapse = Spaces::of(style.inherited.white_space).collapse;
+                    !(collapse && text.chars().all(|c| c == ' '))
+                }
+                ItemKind::Atomic | ItemKind::Break | ItemKind::Newline => true,
+                ItemKind::Open | ItemKind::Close => has_inline_edges(style),
+                ItemKind::Float => false,
+            }
+        })
+    }
+}
+
+fn has_inline_edges(style: &ComputedStyle) -> bool {
+    let border = sizing::border(style);
+    let padding = sizing::padding(style, 0.0);
+    let margin = |m| sizing::length_or_zero(m, 0.0) != 0.0;
+    [border.left, border.right, padding.left, padding.right]
+        .into_iter()
+        .any(|edge| edge != 0.0)
+        || margin(style.margin.left)
+        || margin(style.margin.right)
 }
 
 /// How a `white-space` value treats spaces and line ends.
@@ -232,9 +265,9 @@ pub fn collect(cx: &mut LayoutContext<'_>, container: BoxId) -> Items {
                     .unwrap_or("");
                 builder.text(cx, child, text, style);
             }
-            BoxKind::Marker(marker) => {
+            BoxKind::Marker(_) => {
                 if style.inherited.list_style_position == ListStylePosition::Inside {
-                    builder.marker(cx, child, boxes.marker_text(marker));
+                    builder.marker(cx, child);
                 }
             }
             BoxKind::LineBreak => {
@@ -313,11 +346,13 @@ impl Builder {
         self.push(cx, ItemKind::Atomic, id, start..self.offset());
     }
 
-    fn marker(&mut self, cx: &mut LayoutContext<'_>, id: BoxId, text: &str) {
-        let start = self.offset();
-        self.items.text.push_str(text);
-        self.collapsible_before = text.ends_with(' ');
-        self.push(cx, ItemKind::Text, id, start..self.offset());
+    /// An inside marker: an atomic inline as wide as the room
+    /// `list::marker` gives it. Its text ends with a space, which white
+    /// space after it collapses into.
+    fn marker(&mut self, cx: &mut LayoutContext<'_>, id: BoxId) {
+        self.atomic(cx, id);
+        self.collapsible_before = true;
+        self.word_start = true;
     }
 
     /// Appends the text of a text box, processed, as text items split at

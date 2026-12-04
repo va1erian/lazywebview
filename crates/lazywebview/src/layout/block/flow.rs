@@ -10,11 +10,12 @@
 //! laid out through [`LayoutContext::layout`] and only placed here.
 
 use super::collapse::{Above, Cursor, Placed, Strut};
+use super::floats::{self, release};
 use super::sizing::{self, Frame};
 use super::{children_containing_height, establishes_formatting_context, quirks_fill};
 use crate::geom::{Point, Size};
 use crate::layout::context::{Baselines, LayoutContext, Sizing, Space};
-use crate::layout::float::{FloatContext, Room};
+use crate::layout::float::FloatContext;
 use crate::layout::fragment::{Child, FragmentId, FragmentKind};
 use crate::layout::inline::{self, Lines};
 use crate::layout::tree::{BoxId, BoxKind};
@@ -27,11 +28,20 @@ pub(super) struct Container {
     pub frame: Frame,
     /// Formatting-context x of its content box.
     pub x: f32,
-    /// The content width of its formatting context's root: where a float
-    /// context's room ends when no float is in the way.
-    pub root_width: f32,
     /// What percentage heights inside it resolve against.
     pub containing_height: Option<f32>,
+}
+
+impl Container {
+    /// The formatting-context top-left of its border box, when its content
+    /// box's top is at `content_top`.
+    pub fn corner(&self, content_top: f32) -> Point {
+        let origin = self.frame.content_origin();
+        Point {
+            x: clamp_px(self.x - origin.x),
+            y: clamp_px(content_top - origin.y),
+        }
+    }
 }
 
 /// A container's first and last baselines, from its border-box top.
@@ -86,6 +96,7 @@ pub(super) fn content(
             continue;
         };
         let style = styles.get(child_box.style);
+        let was_open = cursor.is_open();
         let (y, child_baselines) = match child_box.kind {
             // Outside markers are placed by `list.rs`; inline-level kinds
             // never reach a container of blocks (the builder wraps them).
@@ -96,11 +107,11 @@ pub(super) fn content(
             | BoxKind::TableColumn
             | BoxKind::TableColumnGroup => continue,
             _ if style.float != Float::None => {
-                float(cx, child, style, container, cursor, floats, kids);
+                floats::float(cx, child, style, container, cursor, floats, kids);
                 continue;
             }
             BoxKind::Block if !establishes_formatting_context(style) => {
-                let at = clearance(cx, child, style, cursor, floats, container);
+                let at = floats::clearance(cx, child, style, cursor, floats, container, kids);
                 let above = at.map_or_else(|| cursor.above(), cleared_above);
                 let flowed = in_flow(cx, child, container, above, floats, kids);
                 let y = match at {
@@ -118,8 +129,18 @@ pub(super) fn content(
                 });
                 (y, flowed.baselines)
             }
-            kind => independent(cx, child, kind, style, container, cursor, floats, kids),
+            kind => floats::independent(cx, child, kind, style, container, cursor, floats, kids),
         };
+        // Floats waiting for a top go where the child that resolved it
+        // starts, or after a child that collapsed through, where it is.
+        if !cursor.is_open() {
+            let top = if was_open {
+                cursor.content_top()
+            } else {
+                cursor.position()
+            };
+            release(floats, top, container.corner(cursor.content_top()), kids);
+        }
         baselines.add(origin.y + y, child_baselines);
     }
     baselines.get()
@@ -133,32 +154,6 @@ fn cleared_above(at: f32) -> Above {
         edge: at,
         pin: Some(at),
     }
-}
-
-fn top_margin(style: &ComputedStyle, container: &Container) -> f32 {
-    sizing::length_or_zero(style.margin.top, container.frame.content_width())
-}
-
-/// Where a child with `clear` must start, if the floats push it below where
-/// it would otherwise be (§9.5.2): its border-box top, in formatting-context
-/// coordinates. `None` when it has no clearance.
-fn clearance(
-    cx: &LayoutContext<'_>,
-    id: BoxId,
-    style: &ComputedStyle,
-    cursor: &Cursor,
-    floats: &FloatContext,
-    container: &Container,
-) -> Option<f32> {
-    if style.clear == Clear::None {
-        return None;
-    }
-    let above = cursor.above();
-    let base = container.frame.content_width();
-    let own = Strut::of(top_margin(style, container)).join(leading_margins(cx, id, base));
-    let hypothetical = above.resolved(above.strut.join(own));
-    let cleared = floats.clear(style.clear, hypothetical);
-    (cleared > hypothetical).then_some(cleared)
 }
 
 /// The top margins that would collapse into `id`'s through its open top:
@@ -228,7 +223,6 @@ pub(super) fn in_flow(
     let container = Container {
         id,
         x: clamp_px(parent.x + frame.margin.left + origin.x),
-        root_width: parent.root_width,
         containing_height: children_containing_height(
             cx,
             id,
@@ -239,15 +233,30 @@ pub(super) fn in_flow(
         ),
         frame,
     };
+    let start = kids.len();
     let mut cursor = if origin.y == 0.0 {
         Cursor::open(above, frame.margin.top)
     } else {
         let top = above.strut.join(Strut::of(frame.margin.top));
-        Cursor::closed(clamp_px(above.resolved(top) + origin.y), top)
+        // Its border box is where the margins above resolve: the top of
+        // the open containers around it.
+        let border_top = above.resolved(top);
+        release(
+            floats,
+            border_top,
+            container.corner(border_top + origin.y),
+            kids,
+        );
+        Cursor::closed(clamp_px(border_top + origin.y), top)
     };
-    let start = kids.len();
     let baselines = content(cx, &container, &mut cursor, floats, kids);
     let (height, placed) = finish(style, &container, parent.containing_height, &cursor, fill);
+    if cursor.is_open() && !placed.through {
+        // Its height resolved its top; one that collapses through leaves
+        // its floats waiting for the margins below.
+        let top = cursor.position();
+        release(floats, top, container.corner(top), kids);
+    }
     let fragment = cx.fragments.push(
         FragmentKind::Box {
             layout_box: id,
@@ -332,6 +341,18 @@ fn lines(
     kids: &mut Vec<Child>,
 ) -> Option<Baselines> {
     let start = kids.len();
+    // Floats waiting for the top go on the first line, if there is one;
+    // with none, this content's own floats wait too.
+    let hold = cursor.is_open() && !inline::has_line(cx, container.id);
+    if !hold {
+        // Offsets from the content box, which the loop below moves.
+        let top = cursor.position();
+        let corner = Point {
+            x: container.x,
+            y: top,
+        };
+        release(floats, top, corner, kids);
+    }
     let lines = Lines {
         container: container.id,
         width: container.frame.content_width(),
@@ -339,6 +360,8 @@ fn lines(
             x: container.x,
             y: cursor.position(),
         },
+        containing_height: container.containing_height,
+        hold,
         floats,
     };
     let laid = inline::layout(cx, lines, kids);
@@ -362,125 +385,4 @@ fn lines(
     let mut baselines = BaselineSpan::default();
     baselines.add(dy, laid.baselines);
     baselines.get()
-}
-
-/// Lays out and places a child that establishes its own formatting context
-/// (a table, an image, a cell, a block with `overflow` or `flow-root`):
-/// its margins collapse with its siblings' but not with its children's, and
-/// it is narrowed by the floats beside it. Returns its border-box top from
-/// the content box and its baselines.
-#[allow(clippy::too_many_arguments)]
-fn independent(
-    cx: &mut LayoutContext<'_>,
-    id: BoxId,
-    kind: BoxKind,
-    style: &ComputedStyle,
-    container: &Container,
-    cursor: &mut Cursor,
-    floats: &mut FloatContext,
-    kids: &mut Vec<Child>,
-) -> (f32, Option<Baselines>) {
-    let width = container.frame.content_width();
-    let cleared = clearance(cx, id, style, cursor, floats, container);
-    let top = cleared.unwrap_or_else(|| {
-        let above = cursor.above();
-        above.resolved(above.strut.join(Strut::of(top_margin(style, container))))
-    });
-    let (shift, available) = beside_floats(container, floats.room(top, 0.0));
-    let sizing = if kind == BoxKind::Table {
-        Sizing::FitContent
-    } else {
-        Sizing::Stretch
-    };
-    let laid = cx.layout(
-        id,
-        Space {
-            containing_width: width,
-            available_width: available,
-            containing_height: container.containing_height,
-            sizing,
-        },
-    );
-    let y = match cleared {
-        Some(at) => cursor.place_cleared(at, laid.size.height, Strut::of(laid.margin.bottom)),
-        None => cursor.place(Placed {
-            top: cursor.pending().join(Strut::of(laid.margin.top)),
-            height: laid.size.height,
-            bottom: Strut::of(laid.margin.bottom),
-            through: false,
-        }),
-    };
-    let origin = container.frame.content_origin();
-    kids.push(Child {
-        offset: Point {
-            x: clamp_px(origin.x + shift + laid.margin.left),
-            y: clamp_px(origin.y + y),
-        },
-        fragment: laid.fragment,
-    });
-    (y, laid.baselines)
-}
-
-/// How far floats push a box that establishes a formatting context right
-/// of the container's content-box left edge, and the width they leave it.
-/// Where no float intrudes the room reaches the root's edge, which must not
-/// narrow a container wider than the root.
-fn beside_floats(container: &Container, room: Room) -> (f32, f32) {
-    let width = container.frame.content_width();
-    let left = if room.left > 0.0 {
-        clamp_px(room.left - container.x).max(0.0).min(width)
-    } else {
-        0.0
-    };
-    let room_right = clamp_px(room.left + room.width);
-    let right = if room_right < container.root_width {
-        clamp_px(room_right - container.x).min(width)
-    } else {
-        width
-    };
-    (left, (right - left).max(0.0))
-}
-
-/// Lays out a float found among blocks and has the float context place it
-/// where the next block would start. While the container's top margin is
-/// still open that is a guess: a larger margin collapsing in later moves
-/// the content down but not the float's record in the context (Chrome
-/// defers placing such floats; left for C4 with the real float context).
-fn float(
-    cx: &mut LayoutContext<'_>,
-    id: BoxId,
-    style: &ComputedStyle,
-    container: &Container,
-    cursor: &Cursor,
-    floats: &mut FloatContext,
-    kids: &mut Vec<Child>,
-) {
-    let width = container.frame.content_width();
-    let laid = cx.layout(
-        id,
-        Space {
-            containing_width: width,
-            available_width: width,
-            containing_height: container.containing_height,
-            sizing: Sizing::FitContent,
-        },
-    );
-    let margin_box = Size {
-        width: clamp_px(laid.size.width + laid.margin.left + laid.margin.right).max(0.0),
-        height: clamp_px(laid.size.height + laid.margin.top + laid.margin.bottom).max(0.0),
-    };
-    let at = floats.place(style.float, margin_box, cursor.position());
-    // `place` knows the root's edges, not the container's: keep the float
-    // inside its containing block.
-    let x = clamp_px(at.x - container.x)
-        .min(width - margin_box.width)
-        .max(0.0);
-    let origin = container.frame.content_origin();
-    kids.push(Child {
-        offset: Point {
-            x: clamp_px(origin.x + x + laid.margin.left),
-            y: clamp_px(origin.y + at.y - cursor.content_top() + laid.margin.top),
-        },
-        fragment: laid.fragment,
-    });
 }
