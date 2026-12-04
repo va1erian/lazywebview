@@ -14,37 +14,6 @@ fn shape(page: &Page, node: NodeId) -> String {
     out
 }
 
-/// White space between two orphan cells, boxed the way C1's builder will:
-/// in an anonymous block, since cells are block-level. It still does not
-/// split their table.
-#[test]
-fn an_anonymous_block_between_orphan_cells_keeps_one_table() {
-    use crate::layout::table::fix_up;
-    use crate::layout::tree::LayoutBox;
-    let mut styles = Styles::new(0);
-    let block_style = styles.push(block());
-    let cell_style = styles.push(display(Display::TableCell));
-    let mut tree = BoxTree::default();
-    let root = tree.push(LayoutBox::new(BoxKind::Block, None, block_style));
-    tree.set_root(root);
-    let first = tree.push(LayoutBox::new(BoxKind::TableCell, None, cell_style));
-    let mut gap = LayoutBox::new(BoxKind::Block, None, block_style);
-    gap.inline_content = true;
-    let gap = tree.push(gap);
-    let text = tree.push(LayoutBox::new(BoxKind::Text, None, block_style));
-    let second = tree.push(LayoutBox::new(BoxKind::TableCell, None, cell_style));
-    for (parent, child) in [(root, first), (root, gap), (gap, text), (root, second)] {
-        tree.append(parent, child);
-    }
-    fix_up(&mut tree, &mut styles);
-    let mut out = String::new();
-    write_shape(&tree, &styles, root, &mut out);
-    assert_eq!(
-        out,
-        "~Block[~Table[~Group[~Row[~Cell,~Cell[~Block'[~Text]],~Cell]]]]"
-    );
-}
-
 fn write_shape(tree: &BoxTree, styles: &Styles, id: BoxId, out: &mut String) {
     let Some(b) = tree.get(id) else {
         return;
@@ -96,7 +65,7 @@ fn orphan_cells_get_a_whole_table() {
 }
 
 /// White space between orphan cells does not split their table; text
-/// before or after the cells stays outside it.
+/// before or after the cells stays outside it, in anonymous blocks.
 #[test]
 fn white_space_between_orphan_cells_keeps_one_table() {
     let mut page = Page::new();
@@ -106,7 +75,8 @@ fn white_space_between_orphan_cells_keeps_one_table() {
     page.text(div, "\n  ");
     let second = page.element(div, known::SPAN, &[], display(Display::TableCell));
     page.text(div, "\n");
-    let expected = "Block[Text,~Table[~Group[~Row[Cell,~Cell'[Text],Cell]]],Text]";
+    let expected =
+        "Block[~Block'[Text],~Table[~Group[~Row[Cell,~Cell'[Text],Cell]]],~Block'[Text]]";
     assert_eq!(shape(&page, div), expected);
     page.content(Target::Node(first), words("c1"));
     page.content(Target::Node(second), words("c2"));
@@ -125,7 +95,7 @@ fn rows_get_a_group_and_captions_and_columns_stay() {
     let tr = page.element(t, known::TR, &[], row());
     let td = page.element(tr, known::TD, &[], cell());
     page.text(td, "a");
-    let expected = "Table[Caption,ColGroup[Col],~Group[Row[Cell[Text]]]]";
+    let expected = "Table[Caption,ColGroup[Col],~Group[Row[Cell'[Text]]]]";
     assert_eq!(shape(&page, t), expected);
 }
 

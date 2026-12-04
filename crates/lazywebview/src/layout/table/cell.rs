@@ -18,6 +18,7 @@ use crate::dom::QuirksMode;
 use crate::dom::known;
 use crate::geom::{Edges, Point};
 use crate::layout::context::{IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
+use crate::layout::fragment::FragmentKind;
 use crate::layout::tree::BoxId;
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize, VerticalAlign};
 use crate::style::{BoxSizing, ComputedStyle};
@@ -216,10 +217,18 @@ pub fn lay_out_cell(
         x: used.left - own.left,
         y: used.top - own.top,
     };
-    let content_height =
-        (laid.size.height - own.top - own.bottom + used.top + used.bottom).max(0.0);
     let padding_top = style.padding.top.resolve(base).max(0.0);
     let padding_bottom = style.padding.bottom.resolve(base).max(0.0);
+    // Block layout makes a cell at least as tall as its own `height` and,
+    // in the second pass, as its row; what `vertical-align` moves is only
+    // what the content needs, read off the fragment then.
+    let own_height = height.is_some() || style.height != LengthAuto::Auto;
+    let laid_height = if own_height {
+        content_bottom(cx, &laid, own.top + padding_top) + padding_bottom + own.bottom
+    } else {
+        laid.size.height
+    };
+    let content_height = (laid_height - own.top - own.bottom + used.top + used.bottom).max(0.0);
     let vertical_extras = padding_top + padding_bottom + used.top + used.bottom;
     let specified = match style.height {
         LengthAuto::Length(l) if l.is_absolute() => match style.box_sizing {
@@ -248,6 +257,23 @@ pub fn lay_out_cell(
         border: used,
         padding_bottom,
     }
+}
+
+/// The bottom of the margin boxes of a laid-out cell's children, from its
+/// border-box top; `top` (its border and padding) when it has none.
+fn content_bottom(cx: &LayoutContext<'_>, laid: &Laid, top: f32) -> f32 {
+    cx.fragments
+        .kids(laid.fragment)
+        .iter()
+        .filter_map(|child| {
+            let fragment = cx.fragments.get(child.fragment)?;
+            let margin = match fragment.kind {
+                FragmentKind::Box { edges, .. } => edges.margin.bottom.max(0.0),
+                _ => 0.0,
+            };
+            Some(child.offset.y + fragment.size.height + margin)
+        })
+        .fold(top, f32::max)
 }
 
 /// Whether the cell is fixed-height for its rows: a `height` of its own.

@@ -24,7 +24,7 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     };
     let border = table.border;
     let extras = border.left + border.right + padding.left + padding.right;
-    let horizontal = width::resolve(style, &space, table.widths(extras), extras);
+    let horizontal = width::resolve(cx, id, space, table.widths(extras), extras);
     let width = horizontal.width;
     let (lefts, rights) = column_edges(table, width, border.left + padding.left, extras);
     let mut kids = Vec::new();

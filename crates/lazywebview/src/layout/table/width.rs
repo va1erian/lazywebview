@@ -1,13 +1,16 @@
 //! The table box's width and margins in a [`Space`] (CSS 2.1 §10.3,
-//! §17.5.2). A private stand-in for the shared width resolution track C1
-//! is writing in `block/sizing.rs`: replace it with that once it lands, and
-//! keep the two table rules here (a table is never narrower than its
-//! min-content, and is shrink-to-fit when its width is `auto`).
+//! §17.5.2): block layout's sizing (`block/sizing.rs`) with the two rules
+//! that make a table different. Its `width: auto` is shrink-to-fit even
+//! where a block would stretch, and it is never narrower than its
+//! min-content, whatever its `width` or `max-width` say
+//! (`table-min-content-wins`).
 
 use crate::geom::Edges;
-use crate::layout::context::{IntrinsicWidths, Sizing, Space};
-use crate::style::computed::{LengthAuto, MaxSize};
-use crate::style::{BoxSizing, ComputedStyle};
+use crate::layout::block::sizing;
+use crate::layout::context::{IntrinsicWidths, LayoutContext, Sizing, Space};
+use crate::layout::tree::BoxId;
+use crate::style::ComputedStyle;
+use crate::style::computed::LengthAuto;
 
 /// The used border-box width and margins.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,85 +19,46 @@ pub struct Horizontal {
     pub margin: Edges<f32>,
 }
 
-/// `style`'s used width: its `width` (border-box when `box-sizing` says
-/// so, which Chrome's UA sheet does for tables) or shrink-to-fit, clamped
-/// by `min-width`/`max-width`, and never less than `intrinsic.min`
-/// (`table-min-content-wins`). `extras` is its horizontal borders and
-/// paddings.
+/// Table `id`'s used width and margins in `space`, `intrinsic` being its
+/// min- and max-content widths and `extras` its horizontal borders and
+/// paddings (half borders and none when collapsing, which is why this does
+/// not use the block's whole frame). `Exact` is the parent's decision and
+/// is kept as it is (context.rs).
 pub fn resolve(
-    style: &ComputedStyle,
-    space: &Space,
+    cx: &mut LayoutContext<'_>,
+    id: BoxId,
+    space: Space,
     intrinsic: IntrinsicWidths,
     extras: f32,
 ) -> Horizontal {
+    let styles = cx.styles;
+    let style = cx
+        .boxes
+        .get(id)
+        .map_or(&ComputedStyle::INITIAL, |b| styles.get(b.style));
     let base = space.containing_width;
-    let length = |value: LengthAuto| match value {
-        LengthAuto::Length(l) => Some(l.resolve(base)),
-        LengthAuto::Auto => None,
-    };
-    let border_box = |px: f32| match style.box_sizing {
-        BoxSizing::BorderBox => px.max(extras),
-        BoxSizing::ContentBox => px.max(0.0) + extras,
-    };
-    let left = length(style.margin.left);
-    let right = length(style.margin.right);
-    let fixed_margins = left.unwrap_or(0.0) + right.unwrap_or(0.0);
-    let mut width = match (space.sizing, length(style.width)) {
-        // The parent decided, its own width and limits aside (context.rs).
-        (Sizing::Exact(width), _) => {
-            return Horizontal {
-                width,
-                margin: Edges {
-                    top: length(style.margin.top).unwrap_or(0.0),
-                    right: right.unwrap_or(0.0),
-                    bottom: length(style.margin.bottom).unwrap_or(0.0),
-                    left: left.unwrap_or(0.0),
-                },
-            };
+    let margin = |length| sizing::length_or_zero(length, base);
+    let width = match (space.sizing, style.width) {
+        (Sizing::Exact(width), _) => width,
+        (_, LengthAuto::Length(width)) => {
+            let width = sizing::border_box(width.resolve(base), style, extras);
+            sizing::clamp_width(style, base, extras, width).max(intrinsic.min)
         }
-        (_, Some(width)) => border_box(width),
-        (_, None) => {
-            let available = space.available_width - fixed_margins;
-            intrinsic.max.min(available.max(intrinsic.min))
+        (_, LengthAuto::Auto) => {
+            let room =
+                space.available_width - margin(style.margin.left) - margin(style.margin.right);
+            let fit = room.max(intrinsic.min).min(intrinsic.max);
+            sizing::clamp_width(style, base, extras, fit).max(intrinsic.min)
         }
     };
-    if let MaxSize::Length(max) = style.max_width {
-        width = width.min(border_box(max.resolve(base)));
-    }
-    if let Some(min) = length(style.min_width) {
-        width = width.max(border_box(min));
-    }
-    width = width.max(intrinsic.min);
-    let (left, right) = if space.sizing == Sizing::Stretch {
-        auto_margins(left, right, space.available_width - width)
-    } else {
-        (left.unwrap_or(0.0), right.unwrap_or(0.0))
-    };
+    let (left, right) = sizing::inline_margins(cx, id, space, width);
     Horizontal {
         width,
         margin: Edges {
-            top: length(style.margin.top).unwrap_or(0.0),
+            top: margin(style.margin.top),
             right,
-            bottom: length(style.margin.bottom).unwrap_or(0.0),
+            bottom: margin(style.margin.bottom),
             left,
         },
-    }
-}
-
-/// Auto margins in normal flow (§10.3.3): both auto centre the table
-/// (`align=center`, `table-min-content-wins`), one auto takes what is
-/// left. A table wider than its container gets no auto margin and, as
-/// Chrome reports it, a negative right margin (the 480 px reference of
-/// `table-min-content-wins`).
-fn auto_margins(left: Option<f32>, right: Option<f32>, room: f32) -> (f32, f32) {
-    let free = room - left.unwrap_or(0.0) - right.unwrap_or(0.0);
-    match (left, right) {
-        (Some(left), Some(right)) => (left, right),
-        // Probed: with `margin-right: 10px` Chrome keeps the 10 px, not
-        // the over-constrained value.
-        (None, right) if free < 0.0 => (0.0, right.unwrap_or(free)),
-        (None, None) => (free / 2.0, free / 2.0),
-        (None, Some(right)) => (free, right),
-        (Some(left), None) => (left, free),
     }
 }
