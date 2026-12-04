@@ -12,8 +12,9 @@
 //! decides where its margin box goes, so it never lays anything out.
 //!
 //! Each side's floats are bands of height ([`side`]): a query is a binary
-//! search plus the bands it covers, and placing a float is amortised
-//! constant work, so a page of many floats stays linear.
+//! search plus the bands it covers, recording a float is amortised
+//! constant work, and placing one walks down past each band at most once
+//! over a render, so a page of many floats stays near linear.
 
 mod side;
 #[cfg(test)]
@@ -75,7 +76,8 @@ impl FloatContext {
     /// whole content box, exactly.
     pub fn room(&self, top: f32, height: f32) -> Room {
         let top = clamp_px(top);
-        self.room_over(top, clamp_px(top + height), self.content_box())
+        let end = clamp_px(top + clamp_px(height));
+        self.limits(top, end, self.content_box(), 0.0).room()
     }
 
     /// Places a float whose margin box is `size` on `side`, no higher than
@@ -106,7 +108,7 @@ impl FloatContext {
         self.floor = y;
         match side {
             Float::Right => {
-                let x = clamp_px(room.right() - width);
+                let x = clamp_px(room.left + room.width - width);
                 self.right.add(y, bottom, -x);
                 Point { x, y }
             }
@@ -134,6 +136,7 @@ impl FloatContext {
     /// The lowest a box with `clear` may start at, given it would start at
     /// `top`: `top` itself when no float of that side is lower.
     pub fn clear(&self, clear: Clear, top: f32) -> f32 {
+        let top = clamp_px(top);
         let lowest = match clear {
             Clear::None => None,
             Clear::Left => self.left.lowest(),
@@ -162,46 +165,76 @@ impl FloatContext {
         }
     }
 
-    /// The room inside `within` over `top..end` (at `top` alone when
-    /// `end <= top`).
-    fn room_over(&self, top: f32, end: f32, within: Room) -> Room {
-        let left = match self.left.over(top, end) {
-            Some(found) => within.left.max(found.reach),
-            None => within.left,
-        };
-        let right = match self.right.over(top, end) {
-            Some(found) => within.right().min(-found.reach),
-            None => within.right(),
-        };
-        Room {
-            left,
-            width: (right - left).max(0.0),
+    /// The edges floats leave inside `within` over `top..end` (at `top`
+    /// alone when `end <= top`), and the first top below which content
+    /// `width` wide might fit if it does not here.
+    fn limits(&self, top: f32, end: f32, within: Room, width: f32) -> Limits {
+        let (inner_left, inner_right) = (within.left, within.right());
+        // A left float reaching past `inner_right - width` leaves too little
+        // room even with no right float, and the same on the right.
+        let left = self.left.over(top, end, clamp_px(inner_right - width));
+        let right = self.right.over(top, end, clamp_px(-(inner_left + width)));
+        let left_edge = left.map_or(inner_left, |found| inner_left.max(found.reach));
+        let right_edge = right.map_or(inner_right, |found| inner_right.min(-found.reach));
+        // The room grows only once the floats reaching furthest on a side
+        // that narrows it end; nothing fits above a float that blocks alone.
+        let grows = pick(
+            left.filter(|found| found.reach > inner_left)
+                .map(|found| found.past_reach),
+            right
+                .filter(|found| -found.reach < inner_right)
+                .map(|found| found.past_reach),
+            f32::min,
+        );
+        let blocked = pick(
+            left.and_then(|found| found.past_blocking),
+            right.and_then(|found| found.past_blocking),
+            f32::max,
+        );
+        Limits {
+            left: left_edge,
+            right: right_edge,
+            unobstructed: left_edge <= inner_left && right_edge >= inner_right,
+            next: pick(grows, blocked, f32::max),
         }
     }
 
     /// The first top from `top` down where `width` fits inside `within`
     /// over `height`, and the room there; failing that, the first top where
-    /// no float narrows `within`. Each step moves down to the next bottom
-    /// of a float in the way, so the walk ends within as many steps as
-    /// there are bands.
+    /// no float narrows `within`. Each step moves below at least the floats
+    /// reaching furthest, so the walk ends within as many steps as there
+    /// are bands; a tall box skips at once below every float too wide for
+    /// it alone.
     fn first_fit(&self, top: f32, height: f32, width: f32, within: Room) -> (f32, Room) {
         let mut y = top;
         loop {
-            let end = clamp_px(y + height);
-            let room = self.room_over(y, end, within);
-            let unobstructed = room.left <= within.left && room.right() >= within.right();
-            if room.width >= width || unobstructed {
-                return (y, room);
+            let limits = self.limits(y, clamp_px(y + height), within, width);
+            if limits.right - limits.left >= width || limits.unobstructed {
+                return (y, limits.room());
             }
-            let next = pick(
-                self.left.over(y, end).map(|found| found.first_end),
-                self.right.over(y, end).map(|found| found.first_end),
-                f32::min,
-            );
-            match next {
+            match limits.next {
                 Some(next) if next > y => y = next,
-                _ => return (y, room),
+                _ => return (y, limits.room()),
             }
+        }
+    }
+}
+
+/// What [`FloatContext::limits`] found.
+struct Limits {
+    left: f32,
+    /// May be left of `left` where floats overlap.
+    right: f32,
+    /// No float narrows the containing block here.
+    unobstructed: bool,
+    next: Option<f32>,
+}
+
+impl Limits {
+    fn room(&self) -> Room {
+        Room {
+            left: self.left,
+            width: (self.right - self.left).max(0.0),
         }
     }
 }

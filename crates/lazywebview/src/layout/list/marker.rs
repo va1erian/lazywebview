@@ -27,7 +27,7 @@ use crate::style::{FontStyle, ListStylePosition};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LaidMarker {
     pub fragment: FragmentId,
-    /// From where the marker is measured from to the fragment's left edge:
+    /// From where the marker is measured to the fragment's left edge:
     /// for an outside marker the list item's content-box left edge (so this
     /// is negative), for an inside one the start of the room it takes on
     /// its line.

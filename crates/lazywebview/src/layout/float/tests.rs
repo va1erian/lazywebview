@@ -155,6 +155,26 @@ fn a_line_sees_every_float_over_its_height() {
 }
 
 #[test]
+fn a_float_does_not_fit_where_other_floats_overlap() {
+    let mut floats = FloatContext::new(200.0);
+    floats.place(Float::Right, size(50.0, 10.0), 0.0);
+    // Oversized in a 140 px block, it overflows past the right float.
+    let wide = floats.place_within(Float::Left, size(180.0, 10.0), 0.0, room(0.0, 140.0));
+    assert_eq!(wide, at(0.0, 0.0));
+    // Even an empty right float finds no room until both end.
+    assert_eq!(
+        floats.place(Float::Right, size(0.0, 100.0), 0.0),
+        at(200.0, 10.0)
+    );
+    assert_eq!(floats.room(50.0, 0.0), room(0.0, 200.0));
+    // An empty containing block beside a float is still obstructed.
+    let mut floats = FloatContext::new(200.0);
+    floats.place(Float::Right, size(50.0, 10.0), 0.0);
+    let point = floats.place_within(Float::Left, size(10.0, 10.0), 0.0, room(180.0, 0.0));
+    assert_eq!(point, at(180.0, 10.0));
+}
+
+#[test]
 fn floats_never_go_above_an_earlier_float() {
     let mut floats = FloatContext::new(300.0);
     floats.place(Float::Left, size(10.0, 10.0), 50.0);
@@ -189,7 +209,7 @@ fn hostile_sizes_stay_finite() {
             let (top, found) = floats.fit(a, size(b, a), room(b, a));
             assert!(top.is_finite() && found.left.is_finite() && found.width >= 0.0);
             let cleared = floats.clear(Clear::Both, a);
-            assert!(cleared >= a || a.is_nan());
+            assert!(cleared.is_finite() && cleared >= clamp_px(a));
         }
     }
     assert!(floats.bottom().is_finite());
@@ -222,6 +242,16 @@ fn a_hundred_thousand_floats_stay_linear() {
         assert_eq!(floats.room(i, 0.0).left, i + 1.0);
     }
     assert!(floats.fit(0.0, size(1e6, 1.0), room(0.0, 1e6)).0 > 0.0);
+    // A box as tall as a column of floats too wide for it beside them.
+    let mut floats = FloatContext::new(100.0);
+    for _ in 0..COUNT {
+        floats.place(Float::Left, size(60.0, 1.0), 0.0);
+    }
+    let tall = size(50.0, COUNT as f32);
+    assert_eq!(
+        floats.fit(0.0, tall, room(0.0, 100.0)),
+        (COUNT as f32, room(0.0, 100.0))
+    );
     // Empty floats all at one top.
     let mut floats = FloatContext::new(100.0);
     for _ in 0..COUNT {

@@ -87,9 +87,9 @@ impl Side {
     }
 
     /// How far the side's floats reach over `top..end` (at `top` alone
-    /// when `end <= top`), and where the first of the bands there ends:
-    /// `None` where no float is.
-    pub fn over(&self, top: f32, end: f32) -> Option<Reach> {
+    /// when `end <= top`), and below which bands that is, or that reaches
+    /// past `blocking`, ends: `None` where no float is.
+    pub fn over(&self, top: f32, end: f32, blocking: f32) -> Option<Reach> {
         let starts_in = |band: &Band| band.top < end || band.top <= top;
         let from = self.settled.partition_point(|band| band.bottom <= top);
         let settled = self
@@ -106,14 +106,27 @@ impl Side {
         settled
             .chain(open)
             .fold(None, |known: Option<Reach>, band| {
-                Some(match known {
-                    Some(known) => Reach {
-                        reach: known.reach.max(band.reach),
-                        first_end: known.first_end.min(band.bottom),
-                    },
-                    None => Reach {
+                let blocked = (band.reach > blocking).then_some(band.bottom);
+                let Some(known) = known else {
+                    return Some(Reach {
                         reach: band.reach,
-                        first_end: band.bottom,
+                        past_reach: band.bottom,
+                        past_blocking: blocked,
+                    });
+                };
+                let past_reach = if band.reach > known.reach {
+                    band.bottom
+                } else if band.reach == known.reach {
+                    known.past_reach.max(band.bottom)
+                } else {
+                    known.past_reach
+                };
+                Some(Reach {
+                    reach: known.reach.max(band.reach),
+                    past_reach,
+                    past_blocking: match (known.past_blocking, blocked) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
                     },
                 })
             })
@@ -125,8 +138,12 @@ impl Side {
 pub(super) struct Reach {
     /// The furthest the side's floats reach there.
     pub reach: f32,
-    /// The highest bottom among them: the first place the room may grow.
-    pub first_end: f32,
+    /// The lowest bottom of the bands that reach that far: the side's
+    /// room cannot grow above it.
+    pub past_reach: f32,
+    /// The lowest bottom of the bands reaching past the threshold asked
+    /// about: nothing that needs it fits above it.
+    pub past_blocking: Option<f32>,
 }
 
 #[cfg(test)]
@@ -134,7 +151,7 @@ mod tests {
     use super::*;
 
     fn reach(side: &Side, top: f32, end: f32) -> Option<f32> {
-        side.over(top, end).map(|found| found.reach)
+        side.over(top, end, f32::MAX).map(|found| found.reach)
     }
 
     #[test]
@@ -149,7 +166,21 @@ mod tests {
         assert_eq!(reach(&side, 40.0, 40.0), Some(50.0));
         assert_eq!(reach(&side, 0.0, 12.0), Some(80.0));
         assert_eq!(reach(&side, 100.0, 120.0), None);
-        assert_eq!(side.over(0.0, 5.0).map(|f| f.first_end), Some(10.0));
+        let found = side.over(0.0, 35.0, 85.0);
+        assert_eq!(
+            found.map(|f| (f.past_reach, f.past_blocking)),
+            Some((40.0, Some(40.0)))
+        );
+        let found = side.over(0.0, 15.0, 60.0);
+        assert_eq!(
+            found.map(|f| (f.past_reach, f.past_blocking)),
+            Some((20.0, Some(20.0)))
+        );
+        let found = side.over(0.0, 5.0, 60.0);
+        assert_eq!(
+            found.map(|f| (f.past_reach, f.past_blocking)),
+            Some((10.0, None))
+        );
         assert_eq!(side.lowest(), Some(100.0));
     }
 
