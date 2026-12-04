@@ -31,9 +31,14 @@ An element:
 
 A text node: `{ "text": "…", "lines": [[x, y, w, h], …] }` — `text` is the
 node's data exactly as parsed (entities decoded, white space not collapsed);
-`lines` has one rectangle per line box the text has glyphs on
-(`Range.getClientRects`): the rectangle's height is the font's ascent +
-descent, not the line height. Collapsed-away white space has no rectangle.
+`lines` is `Range.getClientRects()` of the node: one rectangle per text
+fragment, in order, the rectangle's height being the font's ascent + descent,
+not the line height. That is one per line, plus a zero-width one for each
+preserved newline, one for each tab, and, under `white-space: pre-wrap`, one
+each for the spaces at the start of a line and for the spaces that hang off
+the end of a wrapped line (or overhang the end of the last one). Collapsed-away
+white space has no rectangle. Not yet produced: the extra rectangle Chrome
+reports for the visible part of a `text-overflow: ellipsis` line.
 
 `style` — lengths are numbers in px unless the computed value is a keyword:
 
