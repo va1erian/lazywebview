@@ -14,7 +14,7 @@
 
 use super::Prepared;
 use super::items::{Item, ItemKind};
-use super::pieces::{self, PieceKind, Spacing};
+use super::pieces::{Measure, PieceKind, Spacing};
 use crate::dom::QuirksMode;
 use crate::layout::block::sizing;
 use crate::layout::context::{IntrinsicWidths, LayoutContext};
@@ -141,9 +141,12 @@ pub fn widths(
 /// The widest character of `text`, each measured on its own.
 fn widest_character(cx: &mut LayoutContext<'_>, item: &Item, text: &str) -> f32 {
     let spacing = Spacing::of(cx.styles.get(item.style));
-    let mut buffer = [0; 4];
+    let mut measure = Measure {
+        host: &mut *cx.host,
+        glyphs: &mut cx.inline_cache.glyphs,
+    };
     text.chars()
-        .map(|c| pieces::advance(cx.host, &item.face, spacing, c.encode_utf8(&mut buffer)))
+        .map(|c| measure.char(&item.face, spacing, c))
         .fold(0.0, f32::max)
 }
 

@@ -146,3 +146,29 @@ fn inline_boxes_wrap_between_words_and_keep_their_spaces() {
     laid.assert_box(small, [136.0, 26.0, 66.66, 14.0]);
     laid.assert_box(p, [8.0, 8.0, 300.0, 32.0]);
 }
+
+#[test]
+fn the_indent_counts_in_the_free_space_alignment_shares_out() {
+    let indented = |align| {
+        lines("ab", |s| {
+            s.inherited.text_indent = LengthPercentage::px(20.0);
+            s.inherited.text_align = align;
+        })
+    };
+    assert_eq!(indented(TextAlign::Right), [[276.0, 32.0]]);
+    assert_eq!(indented(TextAlign::Center), [[152.0, 32.0]]);
+}
+
+#[test]
+fn a_negative_inline_margin_pulls_the_content_back() {
+    let mut page = Page::new();
+    let block = page.element(page.body, known::SPAN, |s| {
+        s.display = crate::style::Display::InlineBlock;
+    });
+    page.text(block, "aa ");
+    let span = page.element(block, known::SPAN, |s| s.margin.left = px(-32.0));
+    let bb = page.text(span, "bb");
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(block, [8.0, 8.0, 48.0, 16.0]);
+    laid.assert_lines(bb, &[[24.0, 8.0, 32.0, 16.0]]);
+}

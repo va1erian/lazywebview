@@ -35,7 +35,7 @@ mod wrap;
 
 use self::items::{ItemKind, Items, face_of, line_height};
 use self::line_box::Vertical;
-use self::pieces::Piece;
+use self::pieces::{Measure, Piece};
 use self::placer::Placer;
 use self::wrap::{Breaker, Kind, Placed};
 use super::block::sizing;
@@ -52,7 +52,8 @@ use crate::style::{ComputedStyle, StyleId, TextAlign};
 /// of its content (a word cut anywhere makes a line per character): an
 /// inline box spanning many lines is cut once per line, so a hostile page
 /// nesting boxes deep around a long text could otherwise make depth × lines
-/// of them. Lines past the budget are not laid out.
+/// of them. Lines past the budget are emitted without their inline boxes:
+/// their text and atomic inlines stay, undecorated.
 const FRAGMENTS_PER_PIECE: usize = 8;
 
 /// C2's per-render memo: each container's prepared content, so intrinsic
@@ -60,6 +61,7 @@ const FRAGMENTS_PER_PIECE: usize = 8;
 #[derive(Debug, Default)]
 pub struct Cache {
     prepared: Vec<Option<Prepared>>,
+    glyphs: pieces::Glyphs,
 }
 
 /// A container's inline content, collected, cut and measured.
@@ -120,7 +122,8 @@ fn take(cx: &mut LayoutContext<'_>, container: BoxId) -> Prepared {
         .and_then(Option::take);
     cached.unwrap_or_else(|| {
         let items = items::collect(cx, container);
-        let pieces = pieces::cut(cx, &items);
+        let style = cx.boxes.get(container).map_or(StyleId(0), |b| b.style);
+        let pieces = pieces::cut(cx, &items, style);
         Prepared { items, pieces }
     })
 }
@@ -179,7 +182,7 @@ fn resolve(cx: &mut LayoutContext<'_>, prepared: &Prepared, base: f32) -> Resolv
             _ => (0.0, BoxEdges::default(), None),
         };
         if let Some(slot) = resolved.widths.get_mut(index) {
-            *slot = width.max(0.0);
+            *slot = width;
         }
         if let Some(slot) = resolved.edges.get_mut(index) {
             *slot = edges;
@@ -267,12 +270,15 @@ fn lay_out(
         .saturating_add(1024);
     let mut spent = 0usize;
     let mut y = 0.0f32;
-    while !breaker.done(&context) && spent <= budget {
+    while !breaker.done(&context) {
         placer.start_line(y, strut);
         let available = placer.room.1;
         let Some(line) = breaker.next_line(
             &context,
-            &mut *cx.host,
+            &mut Measure {
+                host: &mut *cx.host,
+                glyphs: &mut cx.inline_cache.glyphs,
+            },
             &mut placer,
             available,
             indent,
@@ -280,11 +286,14 @@ fn lay_out(
         ) else {
             break;
         };
-        spent = spent.saturating_add(placed.len());
         let empty = is_empty(&placed, &resolved.edges);
         vertical.compute(&vertical_parts, &placed, empty);
         let (left, width) = placer.room;
-        let placement = align(style, &placed, prepared, line, width, indent);
+        let mut placement = align(style, &placed, prepared, line, width, indent);
+        placement.flat = spent > budget;
+        if !placement.flat {
+            spent = spent.saturating_add(placed.len());
+        }
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
         placer.out.push(Child {
@@ -365,6 +374,7 @@ fn align(
         start: indent,
         justify: 0.0,
         forced: line.forced,
+        flat: false,
     };
     // Content that overflows starts at the start edge (CSS Text 3 §7.1).
     if free <= 0.0 {

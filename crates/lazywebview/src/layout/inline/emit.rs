@@ -41,6 +41,8 @@ pub struct Placement {
     /// Extra advance per word separator (`text-align: justify`).
     pub justify: f32,
     pub forced: bool,
+    /// Leave the inline boxes out (past the container's fragment budget).
+    pub flat: bool,
 }
 
 /// An inline box open while emitting.
@@ -101,6 +103,9 @@ pub fn line(
         }
         flush(cx, parts, run.take(), placement.justify, parent, kids);
         match &piece.kind {
+            Kind::Open { .. } | Kind::Close { .. } if placement.flat => {
+                x = clamp_px(x + piece.width);
+            }
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
                 let margin = if *edge { edges.margin.left } else { 0.0 };

@@ -175,3 +175,26 @@ fn white_space_only_content_makes_no_line() {
     let laid = lay_out(&page, 800.0);
     laid.assert_box(div, [8.0, 8.0, 784.0, 0.0]);
 }
+
+#[test]
+fn an_overflowing_line_ends_at_a_preserved_tab() {
+    let widths = lay_paragraph(50.0, "aaaaaaaa\tbb cc", |s| {
+        s.inherited.white_space = WhiteSpace::PreWrap;
+    });
+    assert_eq!(widths.len(), 3, "{widths:?}");
+}
+
+#[test]
+fn the_break_after_an_inline_block_is_its_parents_to_allow() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, |s| s.width = px(50.0));
+    for word in ["aa", "bb"] {
+        let block = page.element(div, known::SPAN, |s| {
+            s.display = crate::style::Display::InlineBlock;
+            s.inherited.white_space = WhiteSpace::Nowrap;
+        });
+        page.text(block, word);
+    }
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(div, [8.0, 8.0, 50.0, 32.0]);
+}

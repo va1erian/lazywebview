@@ -16,8 +16,7 @@ use std::ops::Range;
 
 use super::Prepared;
 use super::items::{Item, ItemKind};
-use super::pieces::{self, Piece, PieceKind, Spacing, Word};
-use crate::host::Host;
+use super::pieces::{Measure, Piece, PieceKind, Spacing, Word};
 use crate::limits::clamp_px;
 use crate::style::{OverflowWrap, Styles, WordBreak};
 
@@ -143,7 +142,7 @@ impl Breaker {
     pub fn next_line(
         &mut self,
         cx: &Context<'_>,
-        host: &mut dyn Host,
+        measure: &mut Measure<'_>,
         floats: &mut dyn Floats,
         mut available: f32,
         indent: f32,
@@ -178,7 +177,8 @@ impl Breaker {
                             break;
                         }
                         if cx.cuts_anywhere(item) {
-                            let cut = cut_word(cx, host, item, word, start, available - x, content);
+                            let cut =
+                                cut_word(cx, measure, item, word, start, available - x, content);
                             if let Some((end, used)) = cut {
                                 out.push(Placed {
                                     item,
@@ -230,6 +230,10 @@ impl Breaker {
                     x = clamp_px(x + width);
                     content = true;
                     if tab.break_after {
+                        if overflowing {
+                            self.take_closes(cx, out);
+                            break;
+                        }
                         mark = Some(self.mark(out));
                     }
                 }
@@ -302,7 +306,7 @@ impl Breaker {
                 }
             }
         }
-        Some(self.finish(cx, out, forced))
+        Some(self.finish(cx, out, forced, indent))
     }
 
     fn mark(&self, out: &[Placed]) -> Mark {
@@ -341,7 +345,13 @@ impl Breaker {
     /// Ends the line in `out`: drops the spaces that collapse at its end,
     /// closes the boxes still open (they continue on the next line), and
     /// measures it.
-    fn finish(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>, forced: bool) -> Line {
+    fn finish(
+        &mut self,
+        cx: &Context<'_>,
+        out: &mut Vec<Placed>,
+        forced: bool,
+        indent: f32,
+    ) -> Line {
         let hang = trim_end(cx, out);
         // `out` starts by opening again the boxes open before it, so
         // replaying it alone gives the boxes open after it.
@@ -366,7 +376,7 @@ impl Breaker {
         self.open = open;
         let width = out
             .iter()
-            .fold(0.0, |sum, placed| clamp_px(sum + placed.width));
+            .fold(indent, |sum, placed| clamp_px(sum + placed.width));
         Line {
             width: clamp_px(width - hang),
             hang,
@@ -439,7 +449,7 @@ fn piece_end(piece: &Piece) -> u32 {
 /// `None` if nothing goes on this line.
 fn cut_word(
     cx: &Context<'_>,
-    host: &mut dyn Host,
+    measure: &mut Measure<'_>,
     item: u32,
     word: &Word,
     start: u32,
@@ -454,9 +464,8 @@ fn cut_word(
     let body = cx.prepared.items.text(&(start..word.body_end));
     let mut used = 0.0;
     let mut end = start;
-    let mut buffer = [0; 4];
     for c in body.chars() {
-        let advance = pieces::advance(host, &item_ref.face, spacing, c.encode_utf8(&mut buffer));
+        let advance = measure.char(&item_ref.face, spacing, c);
         let first = end == start;
         if used + advance > room + EPSILON && !(first && !content) {
             break;

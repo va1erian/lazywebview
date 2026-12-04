@@ -7,14 +7,15 @@
 //! the end of a line and preserved ones (`pre-wrap`) hang there; neither
 //! counts when deciding whether the word fits.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::breaks;
 use super::items::{Face, Item, ItemKind, Items, Spaces};
-use crate::host::Host;
+use crate::host::{FontId, Host};
 use crate::layout::context::LayoutContext;
 use crate::limits::clamp_px;
-use crate::style::{ComputedStyle, WhiteSpace, WordBreak};
+use crate::style::{ComputedStyle, StyleId, WhiteSpace, WordBreak};
 
 /// Columns between tab stops (`tab-size: 8`, the initial value).
 const TAB_SIZE: f32 = 8.0;
@@ -81,10 +82,14 @@ pub struct Piece {
     pub kind: PieceKind,
 }
 
-/// Cuts and measures every item of `items`.
-pub fn cut(cx: &mut LayoutContext<'_>, items: &Items) -> Vec<Piece> {
+/// Cuts and measures every item of `items`, the content of a container
+/// styled `container`.
+pub fn cut(cx: &mut LayoutContext<'_>, items: &Items, container: StyleId) -> Vec<Piece> {
     let styles = cx.styles;
     let mut pieces = Vec::with_capacity(items.items.len());
+    // The styles of the boxes around the current item: the break after an
+    // atomic inline is its parent's to allow, not its own.
+    let mut around = vec![container];
     let mut opportunities = breaks::opportunities(&items.text)
         .map(|(offset, _)| u32::try_from(offset).unwrap_or(u32::MAX))
         .peekable();
@@ -108,11 +113,22 @@ pub fn cut(cx: &mut LayoutContext<'_>, items: &Items) -> Vec<Piece> {
                 cutter.cut(&mut at);
                 continue;
             }
-            ItemKind::Open => PieceKind::Open,
-            ItemKind::Close => PieceKind::Close,
-            ItemKind::Atomic => PieceKind::Atomic {
-                break_after: at(item.text.end) && Spaces::of(style.inherited.white_space).wrap,
-            },
+            ItemKind::Open => {
+                around.push(item.style);
+                PieceKind::Open
+            }
+            ItemKind::Close => {
+                if around.len() > 1 {
+                    around.pop();
+                }
+                PieceKind::Close
+            }
+            ItemKind::Atomic => {
+                let parent = styles.get(around.last().copied().unwrap_or(container));
+                PieceKind::Atomic {
+                    break_after: at(item.text.end) && Spaces::of(parent.inherited.white_space).wrap,
+                }
+            }
             ItemKind::Break => PieceKind::Break,
             ItemKind::Newline => PieceKind::Newline,
             ItemKind::Float => PieceKind::Float,
@@ -154,6 +170,43 @@ pub fn advance(host: &mut dyn Host, face: &Face, spacing: Spacing, text: &str) -
         )
     });
     clamp_px(glyphs + spacing.letter * chars as f32 + spacing.word * separators as f32)
+}
+
+/// Single characters' advances, measured once per render: a word that may
+/// be cut anywhere is cut and sized character by character, on every
+/// layout of its container.
+#[derive(Debug, Default)]
+pub struct Glyphs {
+    known: HashMap<(FontId, u32, char), f32>,
+}
+
+/// The host, with the memo of single characters' advances.
+pub struct Measure<'a> {
+    pub host: &'a mut dyn Host,
+    pub glyphs: &'a mut Glyphs,
+}
+
+impl Measure<'_> {
+    /// The advance of `c` in `face` with `spacing`, as [`advance`] gives it.
+    pub fn char(&mut self, face: &Face, spacing: Spacing, c: char) -> f32 {
+        let key = (face.font, face.size.to_bits(), c);
+        let glyph = match self.glyphs.known.get(&key) {
+            Some(&glyph) => glyph,
+            None => {
+                let mut buffer = [0; 4];
+                let text = c.encode_utf8(&mut buffer);
+                let glyph = clamp_px(self.host.text_width(face.font, face.size, text)).max(0.0);
+                self.glyphs.known.insert(key, glyph);
+                glyph
+            }
+        };
+        let separator = if matches!(c, ' ' | '\u{a0}') {
+            spacing.word
+        } else {
+            0.0
+        };
+        clamp_px(glyph + spacing.letter + separator)
+    }
 }
 
 /// Cuts one text item.

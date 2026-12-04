@@ -134,3 +134,28 @@ fn inline_blocks_shrink_to_their_max_content_or_min_content() {
     laid.assert_box(fits, [8.0, 8.0, 144.0, 16.0]);
     laid.assert_box(squeezed, [8.0, 24.0, 112.0, 48.0]);
 }
+
+#[test]
+fn text_past_the_fragment_budget_is_still_laid_out() {
+    let mut page = Page::new();
+    let mut parent = page.element(page.body, known::DIV, |s| s.width = px(0.0));
+    for _ in 0..20 {
+        parent = page.element(parent, known::SPAN, |_| {});
+    }
+    let node = page.text(parent, &"ab ".repeat(2000));
+    let laid = lay_out(&page, 800.0);
+    assert_eq!(laid.line_count(node), 2000);
+}
+
+#[test]
+fn a_word_cut_anywhere_measures_each_distinct_character_once() {
+    let word = "xy".repeat(50_000);
+    let (page, node) = paragraph(&word, |s| {
+        s.inherited.overflow_wrap = OverflowWrap::Anywhere
+    });
+    let mut host = FixedHost::default();
+    let laid = lay_out_with(&page, 800.0, &mut host);
+    assert_eq!(laid.line_count(node), 100_000_usize.div_ceil(18));
+    // The word whole, then `x` and `y` alone.
+    assert!(host.measured <= 4, "measured {} times", host.measured);
+}
