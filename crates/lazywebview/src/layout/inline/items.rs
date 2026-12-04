@@ -23,6 +23,7 @@ use crate::dom::NodeId;
 use crate::host::{FontId, FontRequest, Host};
 use crate::layout::block::sizing;
 use crate::layout::context::LayoutContext;
+use crate::layout::replaced;
 use crate::limits::{MAX_FONT_SIZE, clamp_px};
 use crate::style::computed::LineHeight;
 use crate::style::{
@@ -87,7 +88,8 @@ pub enum ItemKind {
 pub struct Item {
     pub kind: ItemKind,
     pub layout_box: BoxId,
-    /// The element or text node, `None` for a marker or anonymous box.
+    /// The element or text node, `None` for a marker, an anonymous box or
+    /// an image's alt text.
     pub node: Option<NodeId>,
     pub style: StyleId,
     /// The style's face (text, inline boxes, breaks).
@@ -239,6 +241,14 @@ pub fn collect(cx: &mut LayoutContext<'_>, container: BoxId) -> Items {
         faces: Vec::new(),
     };
     let boxes = cx.boxes;
+    if let Some(alt) = boxes
+        .get(container)
+        .filter(|b| b.kind == BoxKind::Replaced)
+        .and_then(|_| replaced::alt_text(cx, container))
+    {
+        builder.alt_text(cx, container, alt);
+        return builder.items;
+    }
     // The inline boxes open around the walk, each with its next child.
     let mut stack: Vec<(Option<BoxId>, Option<BoxId>)> = vec![(None, boxes.first_child(container))];
     while let Some(top) = stack.last_mut() {
@@ -344,6 +354,19 @@ impl Builder {
         self.collapsible_before = false;
         self.word_start = false;
         self.push(cx, ItemKind::Atomic, id, start..self.offset());
+    }
+
+    /// The alt text an unloaded image `id` shows: its text, drawn for no
+    /// DOM node.
+    fn alt_text(&mut self, cx: &mut LayoutContext<'_>, id: BoxId, alt: &str) {
+        let Some(style) = cx.boxes.get(id).map(|b| cx.styles.get(b.style)) else {
+            return;
+        };
+        let first = self.items.items.len();
+        self.text(cx, id, alt, style);
+        for item in self.items.items.get_mut(first..).unwrap_or(&mut []) {
+            item.node = None;
+        }
     }
 
     /// An inside marker: an atomic inline as wide as the room
