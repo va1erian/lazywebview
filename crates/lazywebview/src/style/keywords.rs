@@ -266,6 +266,8 @@ pub enum ListStyleType {
     Circle,
     Square,
     Decimal,
+    DecimalLeadingZero,
+    LowerGreek,
     LowerAlpha,
     UpperAlpha,
     LowerRoman,

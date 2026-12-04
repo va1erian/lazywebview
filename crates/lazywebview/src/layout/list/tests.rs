@@ -36,6 +36,19 @@ fn counters_read_like_chromes() {
 }
 
 #[test]
+fn leading_zeros_and_greek_letters() {
+    assert_eq!(text(ListStyleType::DecimalLeadingZero, 7), "07. ");
+    assert_eq!(text(ListStyleType::DecimalLeadingZero, 0), "00. ");
+    assert_eq!(text(ListStyleType::DecimalLeadingZero, 123), "123. ");
+    assert_eq!(text(ListStyleType::DecimalLeadingZero, -4), "-4. ");
+    assert_eq!(text(ListStyleType::LowerGreek, 1), "\u{3B1}. ");
+    assert_eq!(text(ListStyleType::LowerGreek, 24), "\u{3C9}. ");
+    assert_eq!(text(ListStyleType::LowerGreek, 25), "\u{3B1}\u{3B1}. ");
+    assert_eq!(text(ListStyleType::LowerGreek, 0), "0. ");
+    assert!(text(ListStyleType::LowerGreek, i64::MAX).ends_with(". "));
+}
+
+#[test]
 fn alphabetic_is_bijective_base_26() {
     let cases = [
         (1, "a"),

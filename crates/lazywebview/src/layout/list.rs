@@ -23,6 +23,12 @@ use crate::style::ListStyleType;
 /// falls back to decimal.
 const ROMAN_RANGE: RangeInclusive<i64> = 1..=3999;
 
+/// `lower-greek`'s letters: α to ω without the final sigma.
+const GREEK: [char; 24] = [
+    'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ', 'λ', 'μ', 'ν', 'ξ', 'ο', 'π', 'ρ', 'σ', 'τ',
+    'υ', 'φ', 'χ', 'ψ', 'ω',
+];
+
 /// Appends the marker text for item number `ordinal` of a list styled
 /// `kind` to `out` (`"3. "`, `"\u{2022} "`); nothing for `none`.
 pub fn marker_text(kind: ListStyleType, ordinal: i64, out: &mut String) {
@@ -32,8 +38,10 @@ pub fn marker_text(kind: ListStyleType, ordinal: i64, out: &mut String) {
         ListStyleType::Circle => out.push_str("\u{25E6} "),
         ListStyleType::Square => out.push_str("\u{25AA} "),
         ListStyleType::Decimal => decimal(ordinal, out),
-        ListStyleType::LowerAlpha => alphabetic(ordinal, b'a', out),
-        ListStyleType::UpperAlpha => alphabetic(ordinal, b'A', out),
+        ListStyleType::DecimalLeadingZero => decimal_leading_zero(ordinal, out),
+        ListStyleType::LowerGreek => alphabetic(ordinal, &GREEK, out),
+        ListStyleType::LowerAlpha => alphabetic(ordinal, &latin(b'a'), out),
+        ListStyleType::UpperAlpha => alphabetic(ordinal, &latin(b'A'), out),
         ListStyleType::LowerRoman => roman(ordinal, false, out),
         ListStyleType::UpperRoman => roman(ordinal, true, out),
     }
@@ -53,27 +61,44 @@ fn decimal(ordinal: i64, out: &mut String) {
     let _ = write!(out, "{ordinal}. ");
 }
 
-/// `a`..`z`, then `aa`: bijective base 26 (the `alphabetic` system),
-/// defined from 1.
-fn alphabetic(ordinal: i64, first: u8, out: &mut String) {
+/// Two digits at least, `01` to `09` padded with a zero; a minus sign
+/// counts as one of the two (CSS Counter Styles 3, `pad`).
+fn decimal_leading_zero(ordinal: i64, out: &mut String) {
+    // Writing to a `String` cannot fail.
+    let _ = write!(out, "{ordinal:02}. ");
+}
+
+/// The 26 latin letters from `first`.
+fn latin(first: u8) -> [char; 26] {
+    let mut letters = ['a'; 26];
+    for (offset, letter) in (0u8..).zip(letters.iter_mut()) {
+        *letter = char::from(first.saturating_add(offset));
+    }
+    letters
+}
+
+/// `a`..`z`, then `aa`: bijective base `letters.len()` (the `alphabetic`
+/// system), defined from 1.
+fn alphabetic(ordinal: i64, letters: &[char], out: &mut String) {
+    let base = letters.len() as u64;
     let mut rest = match u64::try_from(ordinal) {
-        Ok(rest) if rest > 0 => rest,
+        Ok(rest) if rest > 0 && base > 1 => rest,
         _ => return decimal(ordinal, out),
     };
-    // 26^14 > u64::MAX: fourteen letters hold any ordinal.
-    let mut letters = [0u8; 14];
+    // 24^14 > u64::MAX: fourteen letters hold any ordinal in base 24 or more.
+    let mut digits = ['a'; 14];
     let mut used = 0;
-    for slot in letters.iter_mut().rev() {
+    for slot in digits.iter_mut().rev() {
         if rest == 0 {
             break;
         }
         rest -= 1;
-        *slot = first + (rest % 26) as u8;
-        rest /= 26;
+        *slot = letters.get((rest % base) as usize).copied().unwrap_or('?');
+        rest /= base;
         used += 1;
     }
-    let skip = letters.len() - used;
-    out.extend(letters.iter().skip(skip).map(|&letter| char::from(letter)));
+    let skip = digits.len() - used;
+    out.extend(digits.iter().skip(skip));
     out.push_str(". ");
 }
 

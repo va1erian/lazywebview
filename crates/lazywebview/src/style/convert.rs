@@ -213,6 +213,8 @@ pub fn list_style_type(keyword: K) -> Option<ListStyleType> {
         K::Circle => ListStyleType::Circle,
         K::Square => ListStyleType::Square,
         K::Decimal => ListStyleType::Decimal,
+        K::DecimalLeadingZero => ListStyleType::DecimalLeadingZero,
+        K::LowerGreek => ListStyleType::LowerGreek,
         K::LowerAlpha => ListStyleType::LowerAlpha,
         K::UpperAlpha => ListStyleType::UpperAlpha,
         K::LowerRoman => ListStyleType::LowerRoman,

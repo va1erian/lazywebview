@@ -459,6 +459,8 @@ pub fn list_style_type(input: &mut Parser<'_>) -> PResult<Value> {
             | K::Circle
             | K::Square
             | K::Decimal
+            | K::DecimalLeadingZero
+            | K::LowerGreek
             | K::LowerAlpha
             | K::UpperAlpha
             | K::LowerRoman
