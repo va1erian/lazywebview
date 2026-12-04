@@ -481,27 +481,27 @@
  },
  "inline-atomic-nbsp-breaks.480.fixed": {
   "dom": 1.0,
-  "layout": 0.5385,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.4
+  "text": 1.0
  },
  "inline-atomic-nbsp-breaks.480.real": {
   "dom": 1.0,
-  "layout": 0.7692,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.9
+  "text": 1.0
  },
  "inline-atomic-nbsp-breaks.800.fixed": {
   "dom": 1.0,
-  "layout": 0.5385,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.4
+  "text": 1.0
  },
  "inline-atomic-nbsp-breaks.800.real": {
   "dom": 1.0,
-  "layout": 0.7692,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.9
+  "text": 1.0
  },
  "inline-block.480.fixed": {
   "dom": 1.0,
@@ -623,11 +623,59 @@
   "style": 1.0,
   "text": 0.9167
  },
+ "inline-break-around-atomics.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-break-around-atomics.480.real": {
+  "dom": 1.0,
+  "layout": 0.7667,
+  "style": 1.0,
+  "text": 0.8
+ },
+ "inline-break-around-atomics.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-break-around-atomics.800.real": {
+  "dom": 1.0,
+  "layout": 0.7667,
+  "style": 1.0,
+  "text": 0.8
+ },
+ "inline-break-keep-all.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-break-keep-all.480.real": {
+  "dom": 1.0,
+  "layout": 0.0,
+  "style": 1.0,
+  "text": 0.0
+ },
+ "inline-break-keep-all.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-break-keep-all.800.real": {
+  "dom": 1.0,
+  "layout": 0.0,
+  "style": 1.0,
+  "text": 0.0
+ },
  "inline-break-space-before-punctuation.480.fixed": {
   "dom": 1.0,
-  "layout": 0.75,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.2
+  "text": 1.0
  },
  "inline-break-space-before-punctuation.480.real": {
   "dom": 1.0,
@@ -637,9 +685,9 @@
  },
  "inline-break-space-before-punctuation.800.fixed": {
   "dom": 1.0,
-  "layout": 0.75,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.2
+  "text": 1.0
  },
  "inline-break-space-before-punctuation.800.real": {
   "dom": 1.0,
@@ -1009,9 +1057,9 @@
  },
  "m02.480.fixed": {
   "dom": 1.0,
-  "layout": 0.9845,
+  "layout": 0.9896,
   "style": 1.0,
-  "text": 0.961
+  "text": 0.9805
  },
  "m02.480.real": {
   "dom": 1.0,
@@ -1021,9 +1069,9 @@
  },
  "m02.800.fixed": {
   "dom": 1.0,
-  "layout": 0.9883,
+  "layout": 0.9909,
   "style": 1.0,
-  "text": 0.9674
+  "text": 0.9772
  },
  "m02.800.real": {
   "dom": 1.0,
@@ -1035,7 +1083,7 @@
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.9412
+  "text": 1.0
  },
  "m03.480.real": {
   "dom": 1.0,
@@ -1045,9 +1093,9 @@
  },
  "m03.800.fixed": {
   "dom": 1.0,
-  "layout": 0.18,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.2059
+  "text": 1.0
  },
  "m03.800.real": {
   "dom": 1.0,
@@ -1105,9 +1153,9 @@
  },
  "m06.480.fixed": {
   "dom": 1.0,
-  "layout": 0.7858,
+  "layout": 0.8386,
   "style": 0.9762,
-  "text": 0.7724
+  "text": 0.869
  },
  "m06.480.real": {
   "dom": 1.0,
@@ -1117,9 +1165,9 @@
  },
  "m06.800.fixed": {
   "dom": 1.0,
-  "layout": 0.7921,
+  "layout": 0.7987,
   "style": 0.9762,
-  "text": 0.7718
+  "text": 0.8188
  },
  "m06.800.real": {
   "dom": 1.0,
@@ -1539,7 +1587,7 @@
   "dom": 1.0,
   "layout": 0.3,
   "style": 1.0,
-  "text": 0.25
+  "text": 0.375
  },
  "parse-entities-nonlatin.480.real": {
   "dom": 1.0,
@@ -1551,7 +1599,7 @@
   "dom": 1.0,
   "layout": 0.3,
   "style": 1.0,
-  "text": 0.25
+  "text": 0.375
  },
  "parse-entities-nonlatin.800.real": {
   "dom": 1.0,

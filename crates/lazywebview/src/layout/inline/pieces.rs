@@ -224,16 +224,24 @@ impl Cutter<'_, '_> {
         let spaces = Spaces::of(self.style.inherited.white_space);
         let break_all = self.style.inherited.word_break == WordBreak::BreakAll;
         let break_spaces = self.style.inherited.white_space == WhiteSpace::BreakSpaces;
+        let keep_all = self.style.inherited.word_break == WordBreak::KeepAll;
         let text = self.items.text(&self.item.text);
         let base = self.item.text.start;
         let mut start = base;
         let mut previous: Option<char> = None;
+        // The last character that is not a combining mark, for keep-all.
+        let mut letter: Option<char> = None;
         for (offset, c) in text.char_indices() {
             let at = base.saturating_add(u32::try_from(offset).unwrap_or(u32::MAX));
+            let carrier = letter;
+            if !breaks::is_mark(c) {
+                letter = Some(c);
+            }
             let Some(before) = previous.replace(c) else {
                 continue;
             };
-            let soft = opportunity_at(at)
+            let kept = keep_all && carrier.is_some_and(|kept| breaks::keeps_together(kept, c));
+            let soft = (opportunity_at(at) && !kept)
                 || (break_all && breaks::breaks_between_letters(before, c))
                 || (break_spaces && before == ' ');
             let tab = !spaces.collapse && (c == '\t' || before == '\t');
@@ -243,7 +251,17 @@ impl Cutter<'_, '_> {
             }
         }
         let end = self.item.text.end;
-        let soft = opportunity_at(end);
+        // Keep-all reaches into the next item's text: `漢<span>字</span>`.
+        let next = self
+            .items
+            .text
+            .get(end as usize..)
+            .and_then(|rest| rest.chars().next());
+        let kept = keep_all
+            && letter
+                .zip(next)
+                .is_some_and(|(kept, next)| breaks::keeps_together(kept, next));
+        let soft = opportunity_at(end) && !kept;
         self.piece(start..end, soft && spaces.wrap);
     }
 
