@@ -106,6 +106,7 @@ properties! {
     FontWeight = "font-weight", true;
     FontStyle = "font-style", true;
     LineHeight = "line-height", true;
+    Direction = "direction", true;
     TextAlign = "text-align", true;
     TextIndent = "text-indent", true;
     TextDecorationLine = "text-decoration-line", false;

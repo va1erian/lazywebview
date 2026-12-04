@@ -151,6 +151,14 @@ pub fn font_style(keyword: K) -> Option<FontStyle> {
 
 /// `text-align`, except `match-parent` and `-internal-center`, which
 /// depend on the parent.
+pub fn direction(keyword: K) -> Option<Direction> {
+    Some(match keyword {
+        K::Ltr => Direction::Ltr,
+        K::Rtl => Direction::Rtl,
+        _ => return None,
+    })
+}
+
 pub fn text_align(keyword: K) -> Option<TextAlign> {
     Some(match keyword {
         K::Start => TextAlign::Start,
