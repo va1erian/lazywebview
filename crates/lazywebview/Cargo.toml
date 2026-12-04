@@ -23,6 +23,7 @@ required-features = ["fuzz"]
 
 [dependencies]
 cssparser = { version = "0.38.0", default-features = false }
+unicode-linebreak = "0.1.5"
 
 [lints]
 workspace = true
