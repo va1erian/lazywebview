@@ -31,7 +31,7 @@ use super::super::tree::{BoxId, BoxKind};
 use crate::geom::{Edges, Point};
 use crate::limits::{MAX_COORDINATE, clamp_px};
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
-use crate::style::{BoxSizing, ComputedStyle, Float, TextAlign};
+use crate::style::{BoxSizing, ComputedStyle, Direction, Float, TextAlign};
 
 /// A box's horizontal geometry, and its vertical margins, borders and
 /// paddings: everything about its box but its height.
@@ -157,12 +157,15 @@ impl Frame {
 /// `width`, in `space`.
 ///
 /// For a block-level box in flow, `auto` margins share what is left of the
-/// available width (§10.3.3), never less than 0 (Chrome: a box wider than
-/// its container overflows to the right, not on both sides). With both
-/// margins set, a parent whose `text-align` is `-webkit-center` or
-/// `-webkit-right` (`<center>`, `align=center`) centres or right-aligns
-/// the box anyway (`table-align-nested-quirks`). An over-constrained right
-/// margin keeps its computed value, as `getComputedStyle` reports it.
+/// available width (§10.3.3), never less than 0 on the containing block's
+/// start side (Chrome: a box wider than its container overflows at the
+/// end, not on both sides). With both margins set, a parent whose
+/// `text-align` is `-webkit-center` or `-webkit-right` (`<center>`,
+/// `align=center`) centres or right-aligns the box anyway
+/// (`table-align-nested-quirks`); otherwise the end margin is the one
+/// over-constrained: in a right-to-left containing block the box sits on
+/// the right (`block-rtl-fixed-width`). An over-constrained right margin
+/// keeps its computed value, as `getComputedStyle` reports it.
 /// Floats, inline-level and out-of-flow boxes resolve `auto` to 0
 /// (§10.3.5, §10.3.9, and §10.3.7 with every inset `auto`), and so does
 /// `Exact` sizing.
@@ -180,28 +183,47 @@ pub fn inline_margins(cx: &LayoutContext<'_>, id: BoxId, space: Space, width: f3
     if !in_flow || matches!(space.sizing, Sizing::Exact(_)) {
         return (left, right);
     }
+    let parent = parent_style(cx, id);
     let free = clamp_px(space.available_width - width - left - right);
-    match (style.margin.left, style.margin.right) {
+    match parent.map(|p| p.inherited.text_align) {
+        Some(TextAlign::WebkitCenter) if free > 0.0 && !has_auto(style) => {
+            return (clamp_px(left + free / 2.0), clamp_px(right + free / 2.0));
+        }
+        Some(TextAlign::WebkitRight) if free > 0.0 && !has_auto(style) => {
+            return (clamp_px(left + free), right);
+        }
+        _ => {}
+    }
+    let rtl = parent.is_some_and(|p| p.inherited.direction == Direction::Rtl);
+    let (start, end, start_margin, end_margin) = if rtl {
+        (style.margin.right, style.margin.left, right, left)
+    } else {
+        (style.margin.left, style.margin.right, left, right)
+    };
+    let (start_margin, end_margin) = match (start, end) {
         (LengthAuto::Auto, LengthAuto::Auto) => {
             let start = (free / 2.0).max(0.0);
             (start, clamp_px(free - start))
         }
-        (LengthAuto::Auto, _) => (free.max(0.0), right),
-        (_, LengthAuto::Auto) => (left, free.max(0.0)),
-        _ => match parent_text_align(cx, id) {
-            Some(TextAlign::WebkitCenter) if free > 0.0 => {
-                (clamp_px(left + free / 2.0), clamp_px(right + free / 2.0))
-            }
-            Some(TextAlign::WebkitRight) if free > 0.0 => (clamp_px(left + free), right),
-            _ => (left, right),
-        },
+        (LengthAuto::Auto, _) => (free.max(0.0), end_margin),
+        (_, LengthAuto::Auto) => (start_margin, free.max(0.0)),
+        _ if rtl => (start_margin, clamp_px(end_margin + free)),
+        _ => (start_margin, end_margin),
+    };
+    if rtl {
+        (end_margin, start_margin)
+    } else {
+        (start_margin, end_margin)
     }
 }
 
-fn parent_text_align(cx: &LayoutContext<'_>, id: BoxId) -> Option<TextAlign> {
+fn has_auto(style: &ComputedStyle) -> bool {
+    style.margin.left == LengthAuto::Auto || style.margin.right == LengthAuto::Auto
+}
+
+fn parent_style<'a>(cx: &LayoutContext<'a>, id: BoxId) -> Option<&'a ComputedStyle> {
     let parent = cx.boxes.parent(id)?;
-    let style = cx.styles.get(cx.boxes.get(parent)?.style);
-    Some(style.inherited.text_align)
+    Some(cx.styles.get(cx.boxes.get(parent)?.style))
 }
 
 /// What box `id` adds to its parent's min-/max-content width: its margin
