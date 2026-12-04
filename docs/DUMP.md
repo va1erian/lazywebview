@@ -37,8 +37,8 @@ not the line height. That is one per line, plus a zero-width one for each
 preserved newline, one for each tab, and, under `white-space: pre-wrap`, one
 each for the spaces at the start of a line and for the spaces that hang off
 the end of a wrapped line (or overhang the end of the last one). Collapsed-away
-white space has no rectangle. Not yet produced: the extra rectangle Chrome
-reports for the visible part of a `text-overflow: ellipsis` line.
+white space has no rectangle. A line cut by `text-overflow: ellipsis` has two:
+the full line and its visible part, which layout emits as a fragment.
 
 `style` — lengths are numbers in px unless the computed value is a keyword:
 

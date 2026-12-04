@@ -226,12 +226,13 @@ impl<'d> Emitter<'_, 'd> {
     /// `align` on images and other replaced elements.
     fn image_align(&mut self, value: &str) {
         let (float, vertical) = match value.to_ascii_lowercase().as_str() {
-            "absmiddle" | "abscenter" | "center" => (None, K::Middle),
+            "absmiddle" | "abscenter" => (None, K::Middle),
             "absbottom" => (None, K::Bottom),
             "left" => (Some(K::Left), K::Top),
             "right" => (Some(K::Right), K::Top),
             "top" => (None, K::Top),
-            "middle" => (None, K::WebkitBaselineMiddle),
+            // Chrome treats `center` as `middle` (fixture `css-img-align-values`).
+            "middle" | "center" => (None, K::WebkitBaselineMiddle),
             "bottom" => (None, K::Baseline),
             "texttop" => (None, K::TextTop),
             _ => return,

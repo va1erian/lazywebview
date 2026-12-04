@@ -7,7 +7,7 @@
 //! them out, measuring the spaces with the host.
 //!
 //! Chrome also reports the visible part of a `text-overflow: ellipsis` line
-//! as an extra rectangle, which needs the truncated width and so layout.
+//! as an extra rectangle; layout emits a fragment for it.
 
 use crate::dom::NodeId;
 use crate::geom::Rect;
