@@ -247,9 +247,9 @@ fn lay_out(
         // A line whose first content does not fit beside the floats moves
         // down to where it does (CSS 2.1 §9.5), or below them.
         if let Some(checkpoint) = checkpoint
-            && line.width > placer.room.1.min(available) + wrap::EPSILON
+            && line.width - line.overhang > placer.room.1.min(available) + wrap::EPSILON
         {
-            let lower = placer.fit(line.width, strut);
+            let lower = placer.fit(line.width - line.overhang, strut);
             if lower > y {
                 breaker.restore(checkpoint);
                 y = lower;

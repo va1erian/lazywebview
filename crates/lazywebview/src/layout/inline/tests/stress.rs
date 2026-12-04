@@ -181,3 +181,30 @@ fn lines_past_the_budget_cost_their_pieces_not_the_nesting_depth() {
         assert!(elapsed.as_secs() < 20, "{elapsed:?}");
     });
 }
+
+/// The boxes after each break are read once: thousands of breaks each
+/// followed by an empty box, and by boxes that hold content, stay linear.
+#[test]
+fn empty_boxes_after_thousands_of_breaks_stay_on_their_lines() {
+    on_render_stack(|| {
+        let mut page = Page::new();
+        let div = page.element(page.body, known::DIV, |s| s.width = px(0.0));
+        let mut last = None;
+        for _ in 0..2_000 {
+            page.text(div, "ab ");
+            last = Some(page.element(div, known::SPAN, |s| {
+                s.padding.left = LengthPercentage::px(4.0);
+            }));
+            let mut parent = div;
+            for _ in 0..20 {
+                parent = page.element(parent, known::B, |_| {});
+            }
+            page.text(parent, "cd ");
+        }
+        let laid = lay_out(&page, 800.0);
+        assert!(laid.all_finite());
+        let last = last.unwrap_or(div);
+        // Line 2n holds `ab` and the span, line 2n + 1 `cd`.
+        laid.assert_box(last, [40.0, 8.0 + 32.0 * 1_999.0, 4.0, 16.0]);
+    });
+}

@@ -22,14 +22,21 @@
 //! and the empty box then has its baseline at its content top
 //! (`inline-images-unloaded-baseline`).
 //!
+//! A sized image whose size comes from two lengths holds a fallback box
+//! that takes the image's `height` and `max-height` again, a percentage
+//! now against the image's own height, and the box's bottom is the
+//! image's baseline: `height="50%"` puts it halfway down. With the icon the
+//! box is at least its 1 px border and 1 px padding high
+//! (`inline-images-unloaded-percent-baseline`).
+//!
 //! `inline-images-unloaded`, `inline-images-unloaded-ratio` and
 //! `inline-images-unloaded-quirks` pin each step.
 
 use super::ICON;
 use super::size::Natural;
 use crate::dom::{Document, NodeId, QuirksMode, known};
-use crate::geom::Size;
-use crate::style::computed::LengthAuto;
+use crate::limits::clamp_px;
+use crate::style::computed::{LengthAuto, MaxSize};
 use crate::style::{ComputedStyle, Display, attribute_ratio};
 
 /// What shows in place of the image.
@@ -38,28 +45,54 @@ pub enum Shown<'a> {
     /// The alt text, in a box the attributes' ratio may give a height.
     Alt { text: &'a str, ratio: Option<f32> },
     /// An empty box, sized as a replaced element with this natural size,
-    /// and laid out as fallback content when that is what Chrome does.
+    /// and laid out as fallback content.
     Box {
         natural: Natural,
-        fallback: Option<Fallback>,
+        fallback: Fallback,
     },
+    /// The square that stands for an image without a size: the
+    /// broken-image icon, or nothing for `alt=""`. It keeps no proportions:
+    /// a `width` alone does not scale its height.
+    StandIn { side: f32 },
 }
 
-/// The fallback content of a ratio-sized image (see the module comment).
+/// The fallback content of a sized image (see the module comment).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fallback {
     pub icon: bool,
+    /// Its size comes from the attributes' ratio, not from two lengths.
+    pub by_ratio: bool,
 }
 
 impl Fallback {
-    /// The height of the content, and of the baseline under its top.
+    /// The height of a ratio-sized image's content, and of the baseline
+    /// under its top.
     pub fn height(self) -> f32 {
         if self.icon { FALLBACK_BOX } else { 0.0 }
     }
+
+    /// The baseline under the content top of an image sized by two
+    /// lengths, `height` and `max_height` being the ones it is laid out
+    /// with and `content` its content height.
+    pub fn sized_baseline(self, height: LengthAuto, max_height: MaxSize, content: f32) -> f32 {
+        let height = match height {
+            LengthAuto::Length(length) => length.resolve(content),
+            LengthAuto::Auto => content,
+        };
+        let max = match max_height {
+            MaxSize::Length(length) => length.resolve(content),
+            MaxSize::None => height,
+        };
+        let edges = if self.icon { FALLBACK_EDGES } else { 0.0 };
+        clamp_px(height.min(max)).max(edges)
+    }
 }
 
+/// The fallback box's 1 px border and 1 px padding, top and bottom.
+const FALLBACK_EDGES: f32 = 4.0;
+
 /// The icon in its 1 px border and 1 px padding.
-const FALLBACK_BOX: f32 = ICON + 4.0;
+const FALLBACK_BOX: f32 = ICON + FALLBACK_EDGES;
 
 /// Below this many px on a side the page sets, the fallback has no icon:
 /// the icon and its top-left border and padding.
@@ -111,9 +144,10 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
                 height: Some(ratio.map_or(side, |ratio| side / ratio)),
                 ratio,
             },
-            fallback: by_ratio.then(|| Fallback {
+            fallback: Fallback {
                 icon: !is_under(width, ICON_ROOM) && !is_under(height, ICON_ROOM),
-            }),
+                by_ratio,
+            },
         };
         return Unloaded {
             shown,
@@ -126,8 +160,8 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
     }
     let shown = match alt {
         Some(text) => Shown::Alt { text, ratio },
-        None if document.attribute(node, known::ALT).is_some() => stand_in(0.0),
-        None => stand_in(ICON),
+        None if document.attribute(node, known::ALT).is_some() => Shown::StandIn { side: 0.0 },
+        None => Shown::StandIn { side: ICON },
     };
     Unloaded {
         shown,
@@ -140,20 +174,4 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
 /// `auto` is not.
 fn is_under(length: LengthAuto, px: f32) -> bool {
     matches!(length, LengthAuto::Length(l) if l.is_absolute() && l.px < px)
-}
-
-/// The square that stands for the image: the broken-image icon, or nothing
-/// for `alt=""`. It keeps no proportions: a `width` alone does not scale
-/// its height.
-fn stand_in(side: f32) -> Shown<'static> {
-    Shown::Box {
-        natural: Natural {
-            ratio: None,
-            ..Natural::of(Size {
-                width: side,
-                height: side,
-            })
-        },
-        fallback: None,
-    }
 }

@@ -168,7 +168,7 @@ fn a_block_inside_an_inline_splits_it() {
 }
 
 #[test]
-fn blocks_in_a_row_share_their_wrapper_and_empty_inlines_are_dropped() {
+fn blocks_in_a_row_share_their_wrapper_and_empty_inlines_end_after_them() {
     let mut page = Page::new();
     let body = page.body;
     let outer = page.element(body, known::B, |_| {});
@@ -178,10 +178,21 @@ fn blocks_in_a_row_share_their_wrapper_and_empty_inlines_are_dropped() {
     let tree = tree_of(&page);
     let mut styles = page.styles();
     let body_box = body_box(&tree, &page);
-    // Neither inline had content before the first block: no line for them.
+    // Neither inline had content before the first block: no piece before
+    // it. Both end, empty, after the blocks (`inline-box-around-empty-block`).
     assert_eq!(
         kids(&tree, body_box),
-        [(BoxKind::Block, Some(outer), false)]
+        [
+            (BoxKind::Block, Some(outer), false),
+            (BoxKind::Block, None, true),
+        ]
+    );
+    let after = some(tree.children(body_box).nth(1));
+    let continued = some(tree.first_child(after));
+    assert_eq!(some(tree.get(continued)).node, Some(outer));
+    assert_eq!(
+        kids(&tree, continued),
+        [(BoxKind::Inline, Some(inner), false)]
     );
     let outer_wrapper = some(tree.first_child(body_box));
     let inner_wrapper = some(tree.first_child(outer_wrapper));

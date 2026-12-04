@@ -23,18 +23,9 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 - List bullets are drawn as glyphs of the font, not as shapes, so their size
   and position follow the font and not Chrome's disc, circle and square. No
   fixture.
-- `<br>` in quirks and limited-quirks mode: Chrome gives a `<br>` ending a line
-  whose content sits in child inlines no metrics and we do, so such lines are
-  2-6 px too tall. `inline-br-line-height-quirks` (0.44),
-  `inline-br-line-height-limited-quirks` (0.33).
 
 **Boxes and layout**
 
-- An inline that contains a block (`<a><img style="display:block"></a>`) gets
-  a strut piece, not a box that spans the anonymous block; empty inlines before
-  the block keep their strut height. `inline-box-around-block` (0.68),
-  `css-attribute-selectors-hacks` and `table-empty-cells` (an empty inline is
-  16 px tall, Chrome's is 0).
 - Collapsed table borders (`border-collapse: collapse`: conflict resolution and
   the half-border outside the table) are in progress. Right-to-left
   tables with collapsed borders: layout mirrors the columns but resolves the
@@ -65,22 +56,18 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- Outside a table, in quirks mode, an unloaded image with only
-  `height="50%"` (50% of the viewport) sits 3 px lower than in Chrome. No
-  fixture.
-- An unloaded `display: inline-block` image with alt text and a fixed size
-  is aligned on its alt text's last line for us; Chrome puts its baseline
-  lower (25 px for a 20 × 20 box with two words). No fixture.
-- An inline holding only a space, with a horizontal padding, after a word
-  at the end of a full line: Chrome keeps it on that line, we move it to
-  the next, shifting the next line's text by the padding. No fixture.
-- An inline around a block that is 0 px tall, such as an unloaded `alt=""`
-  image with `display:block`: the inline's empty piece before the block is
-  dropped (`layout/tree/build.rs`), where Chrome keeps it as a 0 × 0
-  rectangle at the line's start (after `text-align`), which then is its
-  box (the dump reduces fragments as Blink does: the union of those with
-  an area, else the last). `inline-box-around-empty-block` (layout 0.786;
-  its third case also needs the block-in-inline entry above).
+- At a wrap opportunity, a box that opens there and holds content goes to
+  the next line whole, empty boxes inside it included; when the line is
+  already full, Chrome keeps that edge (and the empty boxes) on the line
+  and wraps only the content (with room left it wraps the whole box, as
+  we do). No fixture (a review of
+  `inline-empty-box-line-end` found it; it predates that fix).
+- Under `white-space: pre-wrap`, a line ending in a word, its space and a
+  padded inline holding only a space: Chrome hangs both spaces, so the
+  word's space is a text rectangle of its own; we hang only the last
+  (`wrap/end.rs` stops at the first preserved space it meets). Layout is
+  right; one text rectangle fewer. No fixture (found while writing
+  `inline-empty-box-line-end`).
 
 **Style**
 

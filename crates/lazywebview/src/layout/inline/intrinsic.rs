@@ -14,7 +14,7 @@
 
 use super::Prepared;
 use super::items::{Item, ItemKind};
-use super::pieces::{Measure, PieceKind, Spacing};
+use super::pieces::{Measure, PieceKind, Spacing, empty_boxes_end};
 use crate::dom::QuirksMode;
 use crate::layout::block::sizing;
 use crate::layout::context::{IntrinsicWidths, LayoutContext};
@@ -73,7 +73,12 @@ pub fn widths(
     });
     let mut sums = Sums::default();
     sums.add(indent, indent);
+    // A run ends at a wrap opportunity, after the empty boxes there.
+    let mut run_end = None;
     for (index, piece) in prepared.pieces.iter().enumerate() {
+        if run_end == Some(index) {
+            sums.end_run();
+        }
         let Some(item) = items.get(piece.item as usize) else {
             continue;
         };
@@ -93,7 +98,7 @@ pub fn widths(
                 }
                 sums.trailing = if word.collapsible { word.space } else { 0.0 };
                 if word.break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    sums.end_run();
+                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
                 } else if !cut_anywhere {
                     sums.add(0.0, word.space);
                 }
@@ -103,7 +108,7 @@ pub fn widths(
                 sums.add(advance, advance);
                 sums.trailing = 0.0;
                 if tab.break_after {
-                    sums.end_run();
+                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
                 }
             }
             PieceKind::Open | PieceKind::Close => {
@@ -121,7 +126,7 @@ pub fn widths(
                 sums.add(contribution.max, contribution.min);
                 sums.trailing = 0.0;
                 if *break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    sums.end_run();
+                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
                 }
             }
             PieceKind::Break | PieceKind::Newline => sums.end_line(),

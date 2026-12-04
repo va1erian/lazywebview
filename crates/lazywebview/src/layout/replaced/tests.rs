@@ -189,7 +189,10 @@ fn quirks_mode_keeps_the_size_of_an_unloaded_image() {
     let laid = lay_out_images(&page, &[sized, wide], 784.0);
     let sizes: Vec<_> = laid.iter().map(|(l, _)| size(l)).collect();
     assert_eq!(sizes, [[100.0, 50.0], [100.0, 100.0]]);
-    assert!(laid.first().is_some_and(|(l, _)| l.baselines.is_none()));
+    // The fallback box takes the `height` again, so the baseline is the
+    // content's bottom (`inline-images-unloaded-sized-baseline`).
+    let first = laid.first().and_then(|(l, _)| l.baselines);
+    assert_eq!(first.map(|b| b.first), Some(50.0));
     // The copied side is not the page's: the image's arrival resizes it.
     let depends: Vec<_> = laid.iter().map(|&(_, d)| d).collect();
     assert_eq!(depends, [false, true]);
@@ -417,4 +420,22 @@ fn object_fit_contains_covers_and_centres() {
     assert_eq!(rect(ObjectFit::ScaleDown), [60.0, 10.0, 100.0, 100.0]);
     let empty = object_fit(ObjectFit::Cover, content, Size::default());
     assert_eq!(empty, content);
+}
+
+/// A block-level stand-in is as wide as a block, a width that is not the
+/// page's: the image's arrival must still resize it
+/// (`inline-images-unloaded-block`).
+#[test]
+fn a_block_level_stand_in_fills_and_waits_for_its_image() {
+    let mut page = Page::new();
+    let body = page.body;
+    let alt = [(known::SRC, BROKEN), (known::ALT, "")];
+    let block = image(&mut page, body, &alt, |s| {
+        s.display = Display::Block;
+        s.height = px(10.0);
+    });
+    let laid = lay_out_images(&page, &[block], 784.0);
+    let sizes: Vec<_> = laid.iter().map(|(l, _)| size(l)).collect();
+    assert_eq!(sizes, [[784.0, 10.0]]);
+    assert!(laid.first().is_some_and(|&(_, depends)| depends));
 }

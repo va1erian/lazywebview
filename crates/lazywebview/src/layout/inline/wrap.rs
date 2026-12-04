@@ -18,7 +18,7 @@ use std::ops::Range;
 use self::end::{cut_word, trim_end};
 use super::Prepared;
 use super::items::Item;
-use super::pieces::{Measure, Piece, PieceKind};
+use super::pieces::{Measure, Piece, PieceKind, empty_boxes_end};
 use crate::limits::clamp_px;
 use crate::style::{OverflowWrap, Styles, WordBreak};
 
@@ -61,6 +61,9 @@ pub struct Line {
     pub width: f32,
     /// Preserved spaces hanging past `width` (`pre-wrap`).
     pub hang: f32,
+    /// The edges of the empty boxes kept after the break the line ends at,
+    /// which `width` includes but which need no room beside a float.
+    pub overhang: f32,
     /// It ends at a `<br>` or preserved newline.
     pub forced: bool,
     /// Nothing comes after it.
@@ -105,6 +108,8 @@ pub struct Breaker {
     /// Past the fragment budget: boxes open at a line's start are not
     /// opened again on it, so a line costs its own pieces, not the depth.
     flat: bool,
+    /// The current line's [`Line::overhang`].
+    overhang: f32,
 }
 
 /// What the breaker reads.
@@ -143,6 +148,7 @@ impl Breaker {
             open: Vec::new(),
             floated: 0,
             flat: false,
+            overhang: 0.0,
         }
     }
 
@@ -192,6 +198,7 @@ impl Breaker {
             return None;
         }
         out.clear();
+        self.overhang = 0.0;
         out.extend(self.open.iter().map(|&item| Placed {
             item,
             kind: Kind::Open { edge: false },
@@ -246,7 +253,7 @@ impl Breaker {
                     content |= start < word.text.end;
                     if word.break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -271,7 +278,7 @@ impl Breaker {
                     content = true;
                     if tab.break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -299,7 +306,7 @@ impl Breaker {
                     content = true;
                     if *break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -363,7 +370,41 @@ impl Breaker {
         out.truncate(mark.placed);
         self.position = mark.position;
         self.partial = mark.partial;
-        self.take_closes(cx, out);
+        self.take_ends(cx, out);
+    }
+
+    /// Puts on this line, at a break opportunity, the box ends at the
+    /// current position and the boxes that open and close there with
+    /// nothing in them, even past the line's end: Chrome breaks after them,
+    /// so their edges do not shift the next line (`inline-empty-box-line-end`).
+    /// A box that opens there and holds content starts the next line
+    /// (on a line already full, Chrome keeps its start edge: `KNOWN.md`).
+    fn take_ends(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>) {
+        let pieces = &cx.prepared.pieces;
+        let end = empty_boxes_end(pieces, self.position);
+        let mut depth = 0usize;
+        for piece in pieces.get(self.position..end).unwrap_or_default() {
+            let width = cx.width(piece.item);
+            let kind = if matches!(piece.kind, PieceKind::Open) {
+                depth = depth.saturating_add(1);
+                Kind::Open { edge: true }
+            } else {
+                Kind::Close { edge: true }
+            };
+            // The end of a box open before the break is not overhang.
+            if depth > 0 {
+                self.overhang = clamp_px(self.overhang + width);
+            }
+            if matches!(kind, Kind::Close { .. }) {
+                depth = depth.saturating_sub(1);
+            }
+            out.push(Placed {
+                item: piece.item,
+                kind,
+                width,
+            });
+        }
+        self.position = end;
     }
 
     /// Puts the box ends at the current position on this line.
@@ -402,6 +443,7 @@ impl Breaker {
         Line {
             width: clamp_px(width - hang),
             hang,
+            overhang: self.overhang,
             forced,
             last: self.done(cx),
         }

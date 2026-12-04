@@ -115,19 +115,30 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             natural,
             sizes,
             fallback,
+            fills,
         } => {
             let mut constraints = Constraints::of(style, sizes, base, space.containing_height, pb);
+            // A stand-in's width is the container's, not the page's: the
+            // image's arrival still resizes it.
+            let filled = fills && constraints.width.is_none();
             if let Sizing::Exact(width) = space.sizing {
                 constraints.width = Some(clamp_px(width - pb.0).max(0.0));
                 (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
+            } else if filled {
+                let block = Space {
+                    sizing: Sizing::Stretch,
+                    ..space
+                };
+                constraints.width = Some(sizing::frame(cx, id, block).content_width());
             }
             // Sides quirks mode copied (`unloaded.rs`) do not fix the box:
             // the image's arrival still resizes it.
-            let fixed = constraints.width.is_some()
+            let fixed = !filled
+                && constraints.width.is_some()
                 && constraints.height.is_some()
                 && sizes == (style.width, style.height);
             let mut content = used_size(natural, &constraints);
-            if let Some(fallback) = fallback {
+            if let Some(fallback) = fallback.filter(|f| f.by_ratio) {
                 // The content is the minimum of an `auto` height while
                 // `min-height` is `auto`; `max-height` caps it and the
                 // baseline (`inline-images-unloaded-baseline`).
@@ -136,6 +147,9 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
                     content.height = content.height.max(height);
                 }
                 fallback_baseline = Some(height);
+            } else if let Some(fallback) = fallback {
+                let baseline = fallback.sized_baseline(sizes.1, style.max_height, content.height);
+                fallback_baseline = Some(baseline);
             }
             (content, None, fixed)
         }
@@ -224,6 +238,10 @@ enum Source<'a> {
         natural: Natural,
         sizes: (LengthAuto, LengthAuto),
         fallback: Option<Fallback>,
+        /// A stand-in, which Chrome lays out as a block container: a
+        /// block-level one without a `width` is as wide as a block
+        /// (`inline-images-unloaded-block`).
+        fills: bool,
     },
 }
 
@@ -233,6 +251,7 @@ impl Source<'_> {
             natural,
             sizes: (style.width, style.height),
             fallback: None,
+            fills: false,
         }
     }
 }
@@ -252,7 +271,20 @@ fn source<'d>(
         Shown::Box { natural, fallback } => Source::Natural {
             natural,
             sizes: (unloaded.width, unloaded.height),
-            fallback,
+            fallback: Some(fallback),
+            fills: false,
+        },
+        Shown::StandIn { side } => Source::Natural {
+            natural: Natural {
+                ratio: None,
+                ..Natural::of(Size {
+                    width: side,
+                    height: side,
+                })
+            },
+            sizes: (unloaded.width, unloaded.height),
+            fallback: None,
+            fills: is_block_level(style),
         },
     }
 }

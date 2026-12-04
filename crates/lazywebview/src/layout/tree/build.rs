@@ -12,8 +12,10 @@
 //! for that inline's element with an anonymous style, which is the part of
 //! the inline that spans the block, as in Chrome (`inline-box-around-block`:
 //! `<a><img style="display:block"></a>` makes the link as wide as its
-//! container and as tall as the image). An inline left empty by the block
-//! that cut it is dropped: Chrome gives it no line of its own. Then
+//! container and as tall as the image). An inline left empty before the
+//! block that cut it is dropped: Chrome gives it no line of its own. Its
+//! piece after the block is kept, even empty, where inline layout gives it
+//! a 0 px wide fragment (`inline-box-around-empty-block`). Then
 //! `table::fix_up` (C3) completes the table structure, and
 //! `anonymous.rs` wraps inline runs among blocks in anonymous blocks and
 //! sets [`LayoutBox::inline_content`]. That runs after the fix-up so that
@@ -248,22 +250,13 @@ impl Builder<'_> {
         Some(into)
     }
 
-    /// An inline still cut when it closes ends with the block that cut it,
-    /// unless it has an end edge: that is on a line after the block, in a
-    /// continuation (`inline-box-around-block-edges`).
+    /// An inline still cut when it closes ends on the line after the block
+    /// that cut it, in a continuation, empty or holding its end edge
+    /// (`inline-box-around-block-edges`). Chrome keeps that piece even when
+    /// it is empty: with no area of its own it is the element's box when
+    /// the block is 0 px tall (`inline-box-around-empty-block`).
     fn close_cut_inline(&mut self, styles: &mut Styles) {
-        let Some(index) = self.open.len().checked_sub(1) else {
-            return;
-        };
-        let cut = self
-            .open
-            .get(index)
-            .filter(|o| o.cut.is_some())
-            .and_then(|o| o.id);
-        let end_edge = cut
-            .and_then(|id| self.tree.get(id))
-            .is_some_and(|b| has_end_edge(styles.get(b.style)));
-        if end_edge {
+        if let Some(index) = self.open.len().checked_sub(1) {
             self.continue_cut_inlines(index, styles);
         }
     }
@@ -324,25 +317,6 @@ impl Builder<'_> {
             self.continuations += 1;
         }
     }
-}
-
-/// Whether `style` has an inline-end margin, border or padding.
-fn has_end_edge(style: &ComputedStyle) -> bool {
-    let (margin, border, padding) = match style.inherited.direction {
-        Direction::Ltr => (
-            style.margin.right,
-            style.border_width.right,
-            style.padding.right,
-        ),
-        Direction::Rtl => (
-            style.margin.left,
-            style.border_width.left,
-            style.padding.left,
-        ),
-    };
-    let no_margin =
-        matches!(margin, LengthAuto::Auto) || margin == LengthAuto::Length(LengthPercentage::ZERO);
-    !(no_margin && border == 0.0 && padding == LengthPercentage::ZERO)
 }
 
 /// `style` without its inline-start margin, border and padding, as a new
