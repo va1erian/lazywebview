@@ -90,10 +90,12 @@ impl Handler {
         };
         let top = self.top.get() as f32;
         canvas.set_translation(0.0, -top);
-        let outcome =
-            self.painter
-                .borrow_mut()
-                .paint(&mut canvas, &scene, top, top + self.band_height as f32);
+        let outcome = self.painter.borrow_mut().paint(
+            &mut canvas,
+            &scene,
+            top,
+            top + self.band_height as f32,
+        );
         let _ = canvas.end_draw();
         if outcome.deferred_uploads {
             window.invalidate();
@@ -116,11 +118,15 @@ impl Handler {
         let done = self.top.get() + band.height;
         self.done.set(done);
         if done < self.page_height {
-            self.top
-                .set(done.min(self.page_height - self.band_height));
+            self.top.set(done.min(self.page_height - self.band_height));
             self.painted.set(false);
             window.invalidate();
             return Ok(None);
+        }
+        // Windows hands back black for a window it did not draw, which is
+        // what a locked desktop or a running screen saver does to it.
+        if pixels.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]) {
+            return Err("the capture is entirely black: the desktop is not drawing (is the screen locked or a screen saver running?)".into());
         }
         Ok(Some(RgbaImage {
             width: band.width,
@@ -229,7 +235,9 @@ fn window_render(mut handler: Handler, width: i32) -> Result<RgbaImage, String> 
     let (screen_width, screen_height) =
         unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     let width = width.min(screen_width.max(1));
-    handler.band_height = handler.page_height.min(u32::try_from(screen_height).unwrap_or(1).max(1));
+    handler.band_height = handler
+        .page_height
+        .min(u32::try_from(screen_height).unwrap_or(1).max(1));
     win32ui::init();
     let name = format!(
         "lazywebview.headless.{}",

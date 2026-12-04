@@ -1,9 +1,11 @@
 //! `Item::Border`: per-side widths, colours and styles, and rounded corners.
 
 use lazywebview::{BorderStyle, Color, Edges, Radii, Rect};
-use win32ui::d2d::{Cap, D2dCanvas, DashStyle, PathBuilder, PointF, RectF, Stroke};
+use win32ui::d2d::{
+    Cap, D2dCanvas, DashStyle, PathBuilder, PointF, Radius, RectF, RoundedRect, Stroke,
+};
 
-use super::geometry::{Scale, finite, inset, rgba, rounded};
+use super::geometry::{Scale, add_figure, finite, inset, rgba, rounded, stroke_rounded};
 
 /// One side of a box.
 #[derive(Clone, Copy)]
@@ -37,8 +39,10 @@ fn pick<T: Copy>(edges: &Edges<T>, side: Side) -> T {
 /// Draws a border just inside `rect`.
 ///
 /// Rounded corners are honoured when all four sides share one width, colour
-/// and style (the `border: 1px solid` of every button and card); a border
-/// whose sides differ and has rounded corners is drawn square.
+/// and style (the `border: 1px solid` of every button and card), and when
+/// the sides are solid and one colour whatever their widths (`border-bottom:
+/// 3px solid` on a rounded card). Sides that differ in colour, or are dashed
+/// or dotted with different widths, are drawn square.
 pub(super) fn draw(
     canvas: &mut D2dCanvas<'_>,
     scale: Scale,
@@ -71,17 +75,66 @@ pub(super) fn draw(
             .all(|s| s.width == first.width && s.color == first.color && s.style == first.style);
     if uniform && let Some(round) = rounded(outer, radii) {
         let stroke = stroke(first.style, first.width);
-        canvas.stroke_rounded(inset(round, first.width / 2.0), rgba(first.color), stroke);
+        stroke_rounded(
+            canvas,
+            inset(round, first.width / 2.0),
+            rgba(first.color),
+            stroke,
+        );
         return;
     }
     let same_colour = sides.iter().all(|s| s.color == first.color);
     let solid = sides.iter().all(|s| s.style == BorderStyle::Solid);
+    if solid
+        && same_colour
+        && let Some(round) = rounded(outer, radii)
+    {
+        fill_ring(canvas, round, around(&sides), rgba(first.color));
+        return;
+    }
     for stroked in &sides {
         if solid && same_colour {
             strip(canvas, outer, &sides, *stroked);
         } else {
             side(canvas, scale, outer, &sides, *stroked);
         }
+    }
+}
+
+/// The band between `outer` and the same shape shrunk by `widths` (top,
+/// right, bottom, left): each corner's radii lose the widths on its two
+/// sides, as CSS has it.
+fn fill_ring(
+    canvas: &mut D2dCanvas<'_>,
+    outer: RoundedRect,
+    [top, right, bottom, left]: [f32; 4],
+    color: win32ui::d2d::Rgba,
+) {
+    let Ok(mut path) = PathBuilder::new() else {
+        return;
+    };
+    add_figure(&mut path, outer);
+    let rect = outer.rect;
+    let hole = RectF::new(
+        rect.left + left,
+        rect.top + top,
+        rect.right - right,
+        rect.bottom - bottom,
+    );
+    if hole.width() > 0.0 && hole.height() > 0.0 {
+        let [tl, tr, br, bl] = outer.radii;
+        let shrink =
+            |r: Radius, x: f32, y: f32| Radius::new((r.x - x).max(0.0), (r.y - y).max(0.0));
+        let radii = [
+            shrink(tl, left, top),
+            shrink(tr, right, top),
+            shrink(br, right, bottom),
+            shrink(bl, left, bottom),
+        ];
+        add_figure(&mut path, RoundedRect::new(hole, radii));
+    }
+    if let Ok(path) = path.build() {
+        canvas.fill_path(&path, color);
     }
 }
 

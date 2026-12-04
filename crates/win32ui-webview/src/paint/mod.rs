@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use lazywebview::{DisplayList, Item};
 use win32ui::d2d::{D2dCanvas, RectF};
 
-use self::geometry::{Scale, finite, rgba, rounded};
+use self::geometry::{Scale, clip_rounded, fill_rounded, finite, pop_clips, rgba, rounded};
 use self::images::Uploads;
 use self::text::{Placement, TextCache, segments};
 use crate::fonts::Fonts;
@@ -55,6 +55,8 @@ pub struct Painter {
     /// The reading-order run of each text item, made when a selection first
     /// needs it.
     runs: Option<HashMap<u32, u32>>,
+    /// How many canvas clips each open `PushClip` made, for its `PopClip`.
+    clips: Vec<usize>,
 }
 
 impl Painter {
@@ -72,6 +74,7 @@ impl Painter {
         top: f32,
         bottom: f32,
     ) -> Outcome {
+        self.clips.clear();
         self.text.begin_frame();
         self.uploads.begin_frame();
         let scale = Scale(canvas.scale());
@@ -117,7 +120,7 @@ impl Painter {
                 }
                 let rect = scale.rect(*rect);
                 match rounded(rect, radii) {
-                    Some(round) => canvas.fill_rounded(round, rgba(*color)),
+                    Some(round) => fill_rounded(canvas, round, rgba(*color)),
                     None => canvas.fill_rect_rgba(rect, rgba(*color)),
                 }
             }
@@ -185,19 +188,21 @@ impl Painter {
                     // The list's index hides such a clip; this keeps the
                     // pushes and pops balanced if one is replayed anyway.
                     canvas.push_clip(RectF::default());
+                    self.clips.push(1);
                     return;
                 }
                 let rect = scale.rect(*rect);
                 // A failed layer must still leave one clip open for the
                 // matching pop.
-                if rounded(rect, radii).is_none_or(|round| canvas.push_clip_rounded(round).is_err())
-                {
+                let mut layers =
+                    rounded(rect, radii).map_or(0, |round| clip_rounded(canvas, round));
+                if layers == 0 {
                     canvas.push_clip(rect);
+                    layers = 1;
                 }
+                self.clips.push(layers);
             }
-            Item::PopClip => {
-                let _ = canvas.pop_clip();
-            }
+            Item::PopClip => pop_clips(canvas, self.clips.pop().unwrap_or(1)),
         }
     }
 
@@ -210,11 +215,9 @@ impl Painter {
         draw: impl FnOnce(&mut D2dCanvas<'_>),
     ) {
         let round = rounded(rect, radii);
-        let pushed = round.is_some_and(|round| canvas.push_clip_rounded(round).is_ok());
+        let layers = round.map_or(0, |round| clip_rounded(canvas, round));
         draw(canvas);
-        if pushed {
-            let _ = canvas.pop_clip();
-        }
+        pop_clips(canvas, layers);
     }
 
     fn image(
