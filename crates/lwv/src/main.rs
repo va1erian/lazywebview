@@ -22,10 +22,13 @@ use lazywebview::{FontId, FontMetrics, FontRequest, Host, Page, RenderOptions, S
 /// Any other URL is an image that did not load.
 const PLACEHOLDER: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAMzMzAAAACwAAAAAAQABAAACAkQBADs=";
 
-/// What `tools/reference.py` appends to the page Chrome loads in fixed mode,
-/// minus the font itself. The engine must see the same rule: it changes
-/// computed style (`<pre>` is 13px only while its family is `monospace`).
-/// Elements carrying `data-lw` are left out of the dump on both sides.
+/// The rule `tools/reference.py` appends to the page Chrome loads in fixed
+/// mode, minus the font itself and the cascade layer Chrome's copy sits in
+/// (so that a page's `font-family: x !important` cannot beat it: lwv
+/// measures every family as LwFixed, so here the family only has to reach
+/// computed style). The engine must see the rule: it changes computed style
+/// (`<pre>` is 13px only while its family is `monospace`). Elements
+/// carrying `data-lw` are left out of the dump on both sides.
 const FIXED_FONT_STYLE: &str =
     "<style data-lw>*,*::before,*::after{font-family:LwFixed!important}</style>";
 

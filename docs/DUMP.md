@@ -101,10 +101,14 @@ Each layer is `matching / reference nodes`:
   `python -I -X utf8 tools/test_compare.py` tests both functions on synthetic
   pictures.
 
-Fixed mode: both engines are given the page plus
-`<style data-lw>*,*::before,*::after{font-family:LwFixed!important}</style>`
-(it changes computed style: `<pre>` is 13px only while its family is
-`monospace`), and every code point advances 1em except controls, the default
+Fixed mode: Chrome is given the page plus
+`<style data-lw>@layer lw{*,*::before,*::after{font-family:LwFixed!important}}</style>`
+(in a cascade layer, so that it beats a page's unlayered
+`font-family: x !important` whatever its specificity; only a `style`
+attribute's `!important` still wins), and lwv the same rule without the
+layer, which it does not need since it measures every family as LwFixed.
+The rule changes computed style (`<pre>` is 13px only while its family is
+`monospace`). Every code point advances 1em except controls, the default
 ignorables (soft hyphen, ZWJ/ZWNJ, bidi controls, variation selectors, BOM,
 the tag block) and the combining marks Chrome's HarfBuzz gives no advance (Mn
 in Latin, Greek, Cyrillic, Hebrew, Arabic and most other scripts; the marks of

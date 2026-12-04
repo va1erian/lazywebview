@@ -100,7 +100,8 @@ esMail's reading pane is often about 320 px wide, so the harness now takes
 references captured at 320 px:
 
 - `m01`..`m14`: every mail is 1.000 on every layer except m02 (layout 0.999,
-  text 0.990: zero-size rectangles, `KNOWN.md`), m11 (text 0.909 before,
+  text 0.990: emoji, `KNOWN.md`; its extra zero-size rectangles are gone,
+  K1), m11 (text 0.909 before,
   1.000 after) and m14 (layout 0.992, text 0.962 before, 1.000 / 1.000 after).
 - `e01`, a marketing mail among esMail's test fixtures, kept out of this
   repository, in two forms: as the mail has it, and as esMail's
@@ -123,6 +124,6 @@ apart before row 15's fix, exact after).
 | 13 | `css-important-font-family` | harness (`tools/reference.py`) | The fixed-font rule `*{font-family:LwFixed!important}` loses to any stylesheet rule `x{font-family:y!important}` with a higher specificity, so Chrome's reference used real fonts there and lwv did not. | Fixed: the rule sits in a cascade layer, which beats every unlayered `!important`. |
 | 14 | `inline-break-hyphen-digit` | `layout/inline/breaks.rs` | Chrome breaks after a hyphen before a digit when a letter or digit comes before the hyphen (`2024-2025`), and its ASCII table differs from ours in 365 of 8836 pairs (measured pair by pair): after `-` and `?` it allows a break before most punctuation, and a letter or digit never breaks before `(`. | Fixed. e01 at 800, m11 and m14 at 320. |
 | 15 | `inline-images-unloaded-ratio`, `inline-images-unloaded-quirks` | `layout/replaced*` | An unloaded image keeps the box its `width` and `height` attributes' ratio give it when the page says `height:auto` (esMail's wrapper says so for every image); an inline one without that loses its `width`; in quirks mode one side copies the other. We sized from CSS only. | Fixed. e01 with images blocked: a 1 × 1 tracker was 1 × 0. |
-| 16 | `inline-images-unloaded-baseline` | `layout/replaced*` | Such a ratio-sized inline image is aligned on its bottom edge for us, on its fallback content's baseline in Chrome: lines 3 px taller. | Open (`KNOWN.md`). |
-| 17 | `inline-box-around-empty-block` | `dump/` | When all of an element's fragments are empty, Chrome's box is the first, ours the union. | Open, not this ticket's files (`KNOWN.md`). |
-| 18 | (e01, blocked images) | `dump/` | Row 17's case: a link around an unloaded `alt=""` block image. Invisible. | Open. |
+| 16 | `inline-images-unloaded-baseline` | `layout/replaced*` | Such a ratio-sized inline image is aligned on its bottom edge for us, on its fallback content's baseline in Chrome: lines 3 px taller. | Fixed (K1): the fallback's 20 px icon box is the baseline and the minimum height; no icon under 18 px. |
+| 17 | `inline-box-around-empty-block` | `dump/`, `layout/tree` | When all of an element's fragments are empty, Chrome's box is the last, ours was the union. | The dump is fixed (K1, `dump-box-empty-fragments`); the fixture still needs the empty piece `layout/tree/build.rs` drops (`KNOWN.md`). |
+| 18 | (e01, blocked images) | `layout/tree` | Row 17's case: a link around an unloaded `alt=""` block image. Invisible. | Open. |
