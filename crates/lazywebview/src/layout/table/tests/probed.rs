@@ -192,6 +192,24 @@ fn min_and_max_width_and_overflowing_centred_tables() {
     assert_eq!(margin, Some((0.0, 10.0)));
 }
 
+/// Probed: a fixed left margin and an auto right one on an over-wide table
+/// report the over-constrained right margin.
+#[test]
+fn an_overflowing_table_reports_its_right_margin() {
+    let mut page = Page::new();
+    let style = bordered().width(900.0).with(|s| {
+        s.margin.left = LengthAuto::Length(LengthPercentage::px(10.0));
+        s.margin.right = LengthAuto::Auto;
+    });
+    let t = page.element(page.body, known::TABLE, &[], style);
+    let (_, tr) = page.group_and_row(t);
+    td(&mut page, tr, &[], "a");
+    let r = page.render(&[(t, 8.0)]);
+    assert_box(&r, t, [18.0, 8.0, 900.0, 26.0]);
+    let margin = r.edges.get(&t).map(|e| (e.margin.left, e.margin.right));
+    assert_eq!(margin, Some((10.0, -126.0)));
+}
+
 /// Probed: `max-width` alone caps a cell's max-content but leaves its
 /// column auto, sharing the table's extra width.
 #[test]

@@ -260,7 +260,10 @@ pub fn lay_out_cell(
 }
 
 /// The bottom of the margin boxes of a laid-out cell's children, from its
-/// border-box top; `top` (its border and padding) when it has none.
+/// border-box top; `top` (its border and padding) when it has none. A
+/// margin that collapsed through a child into its parent's is not on any
+/// fragment, so it is missed: block layout knows the exact content height
+/// but `Laid` does not carry it.
 fn content_bottom(cx: &LayoutContext<'_>, laid: &Laid, top: f32) -> f32 {
     cx.fragments
         .kids(laid.fragment)
@@ -268,7 +271,7 @@ fn content_bottom(cx: &LayoutContext<'_>, laid: &Laid, top: f32) -> f32 {
         .filter_map(|child| {
             let fragment = cx.fragments.get(child.fragment)?;
             let margin = match fragment.kind {
-                FragmentKind::Box { edges, .. } => edges.margin.bottom.max(0.0),
+                FragmentKind::Box { edges, .. } => edges.margin.bottom,
                 _ => 0.0,
             };
             Some(child.offset.y + fragment.size.height + margin)

@@ -51,7 +51,16 @@ pub fn resolve(
             sizing::clamp_width(style, base, extras, fit).max(intrinsic.min)
         }
     };
-    let (left, right) = sizing::inline_margins(cx, id, space, width);
+    let (left, mut right) = sizing::inline_margins(cx, id, space, width);
+    // Probed: an over-wide table with `margin-left: 10px; margin-right:
+    // auto` reports the over-constrained right margin (-126 px), where
+    // block sizing keeps an auto margin at 0.
+    let over_constrained = !matches!(space.sizing, Sizing::Exact(_))
+        && style.margin.right == LengthAuto::Auto
+        && style.margin.left != LengthAuto::Auto;
+    if over_constrained {
+        right = space.available_width - width - left;
+    }
     Horizontal {
         width,
         margin: Edges {

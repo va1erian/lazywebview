@@ -77,9 +77,10 @@ struct Prepared {
     cell_borders: Vec<Edges<f32>>,
     /// The table's own border, likewise.
     border: Edges<f32>,
-    /// The borders each cell and the table paint: their own when borders
-    /// are separate; when collapsing, half of each edge they won, 0 where
-    /// a neighbour won (what paint reads from the fragments).
+    /// The borders each cell and the table paint when collapsing: half of
+    /// each edge they won, 0 where a neighbour won (what paint reads from
+    /// the fragments). Empty when borders are separate: cells paint their
+    /// `cell_borders`.
     painted_cells: Vec<Edges<f32>>,
     painted_border: Edges<f32>,
     /// Horizontal and vertical `border-spacing`; none when collapsing.
@@ -179,8 +180,8 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
                 .get(cell.id)
                 .map_or(Edges::default(), |b| styles.get(b.style).border_width)
         };
-        let cells: Vec<_> = grid.cells.iter().map(own).collect();
-        (cells.clone(), style.border_width, cells, style.border_width)
+        let cells = grid.cells.iter().map(own).collect();
+        (cells, style.border_width, Vec::new(), style.border_width)
     };
     let spacing = if collapse {
         [0.0, 0.0]

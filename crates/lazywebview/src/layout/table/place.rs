@@ -159,11 +159,16 @@ fn row_fragments(
     p: &Placement<'_>,
     cells: &[LaidCell],
 ) -> Vec<FragmentId> {
+    let painted = if table.collapse {
+        &table.painted_cells
+    } else {
+        &table.cell_borders
+    };
     let mut placed = table
         .grid
         .cells
         .iter()
-        .zip(cells.iter().zip(&table.painted_cells))
+        .zip(cells.iter().zip(painted))
         .peekable();
     let mut row_kids = Vec::new();
     let mut content = Vec::new();
