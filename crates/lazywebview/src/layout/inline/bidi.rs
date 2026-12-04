@@ -93,7 +93,13 @@ impl Reorder {
         self.first.resize(count + 1, (count, Class::Neutral));
         for index in (0..count).rev() {
             let class = placed.get(index).map_or(Class::Neutral, |p| leaf(parts, p));
-            let next = self.first.get(index + 1).copied();
+            // What is inside an isolate does not count outside it.
+            let after = if is_isolate(parts, placed, index) {
+                self.ends.get(index).copied().unwrap_or(index + 1)
+            } else {
+                index + 1
+            };
+            let next = self.first.get(after).copied();
             if let Some(slot) = self.first.get_mut(index) {
                 *slot = match (class, next) {
                     (Class::Neutral, Some(next)) => next,
@@ -219,8 +225,12 @@ impl Reorder {
             *slot = unit.start;
         }
         if unit.end - unit.start < 2 {
+            // A tab stays a fragment of its own, as in Chrome.
+            let tab = placed.get(unit.start).is_some_and(
+                |piece| matches!(&piece.kind, Kind::Text(range) if parts.items.text(range) == "	"),
+            );
             if let Some(right) = self.right.get_mut(unit.start) {
-                *right = unit.class == Class::Right;
+                *right = unit.class == Class::Right && !tab;
             }
             return;
         }

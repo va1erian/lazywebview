@@ -122,3 +122,21 @@ fn numbers_reverse_unless_they_follow_latin() {
     laid.assert_box(words, [328.0, 24.0, 48.0, 16.0]);
     laid.assert_box(number, [376.0, 24.0, 32.0, 16.0]);
 }
+
+/// What is inside an `ltr` isolate does not decide the class of the box
+/// around it: Hebrew after the isolate makes the box right-to-left.
+#[test]
+fn an_isolate_inside_a_box_is_neutral_for_it() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, rtl);
+    let outer = page.element(div, known::SPAN, |_| {});
+    let isolate = page.element(outer, known::SPAN, |s| {
+        s.inherited.direction = Direction::Ltr
+    });
+    page.text(isolate, "abc");
+    page.text(outer, " \u{05D0}\u{05D1}\u{05D2}");
+    let after = page.text(div, " x");
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(outer, [296.0, 8.0, 112.0, 16.0]);
+    laid.assert_lines(after, &[[264.0, 8.0, 32.0, 16.0]]);
+}

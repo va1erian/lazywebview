@@ -109,13 +109,18 @@ pub fn line(
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
                 let margin = if *edge { edges.margin.left } else { 0.0 };
+                // On an empty line Chrome's 0×0 box sits at the line top,
+                // moved only by its `vertical-align`.
+                let top = if vertical.empty {
+                    baseline - vertical.baseline
+                } else {
+                    baseline - item.face.ascent - edges.padding.top - edges.border.top
+                };
                 frames.push(Frame {
                     item: piece.item,
                     origin: Point {
                         x: clamp_px(x + margin),
-                        y: clamp_px(
-                            baseline - item.face.ascent - edges.padding.top - edges.border.top,
-                        ),
+                        y: clamp_px(top),
                     },
                     kids: kids.len(),
                     edge: *edge,

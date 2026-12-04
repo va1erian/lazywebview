@@ -112,7 +112,11 @@ fn auto_direction(document: &Document, root: NodeId) -> Direction {
             matches!(
                 element.name,
                 known::BDI | known::SCRIPT | known::STYLE | known::TEXTAREA
-            ) || element.attribute(known::DIR).is_some()
+            ) || element.attribute(known::DIR).is_some_and(|dir| {
+                ["ltr", "rtl", "auto"]
+                    .iter()
+                    .any(|v| dir.eq_ignore_ascii_case(v))
+            })
         });
         next = if skip {
             None
