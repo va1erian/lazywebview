@@ -28,6 +28,7 @@ mod intrinsic;
 mod items;
 mod line_box;
 mod pieces;
+mod placer;
 #[cfg(test)]
 mod tests;
 mod wrap;
@@ -35,16 +36,17 @@ mod wrap;
 use self::items::{ItemKind, Items, face_of, line_height};
 use self::line_box::Vertical;
 use self::pieces::Piece;
-use self::wrap::{Breaker, Floats, Kind, Placed};
+use self::placer::Placer;
+use self::wrap::{Breaker, Kind, Placed};
 use super::block::sizing;
 use super::context::{Baselines, IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
-use super::float::{FloatContext, Room};
+use super::float::FloatContext;
 use super::fragment::{BoxEdges, Child};
 use super::tree::BoxId;
 use crate::dom::QuirksMode;
-use crate::geom::{Edges, Point, Size};
+use crate::geom::{Edges, Point};
 use crate::limits::clamp_px;
-use crate::style::{ComputedStyle, Float, StyleId, TextAlign};
+use crate::style::{ComputedStyle, StyleId, TextAlign};
 
 /// Fragments one container's lines may hold, per piece, item and text byte
 /// of its content (a word cut anywhere makes a line per character): an
@@ -398,109 +400,5 @@ fn separators(placed: &[Placed], prepared: &Prepared, hanging: bool) -> usize {
         count - trailing.min(count)
     } else {
         count
-    }
-}
-
-/// Places the floats met among the lines.
-struct Placer<'a, 'o> {
-    floats: &'a mut FloatContext,
-    atoms: &'a [Option<Laid>],
-    prepared: &'a Prepared,
-    styles: &'a crate::style::Styles,
-    origin: Point,
-    width: f32,
-    /// The current line's top, from the content box.
-    top: f32,
-    line_top: f32,
-    /// The current line's left edge and width.
-    room: (f32, f32),
-    /// Floats that did not fit beside their line: placed below it.
-    deferred: Vec<u32>,
-    out: &'o mut Vec<Child>,
-}
-
-impl Placer<'_, '_> {
-    /// Starts a line at `top`: places the floats left from the line before
-    /// and finds the room beside them.
-    fn start_line(&mut self, top: f32, height: f32) {
-        self.top = top;
-        self.line_top = top;
-        for item in std::mem::take(&mut self.deferred) {
-            self.place(item);
-        }
-        self.room = self.room_at(height);
-    }
-
-    fn room_at(&self, height: f32) -> (f32, f32) {
-        let room: Room = self
-            .floats
-            .room(clamp_px(self.origin.y + self.line_top), height);
-        let left = clamp_px(room.left - self.origin.x).clamp(0.0, self.width);
-        let right = clamp_px(room.left + room.width - self.origin.x).min(self.width);
-        (left, (right - left).max(0.0))
-    }
-
-    fn place(&mut self, item: u32) {
-        let Some(item_ref) = self.prepared.items.items.get(item as usize) else {
-            return;
-        };
-        let Some(laid) = self.atoms.get(item as usize).copied().flatten() else {
-            return;
-        };
-        let side = self.styles.get(item_ref.style).float;
-        let side = if side == Float::None {
-            Float::Left
-        } else {
-            side
-        };
-        let margin_box = Size {
-            width: clamp_px(laid.size.width + laid.margin.left + laid.margin.right).max(0.0),
-            height: clamp_px(laid.size.height + laid.margin.top + laid.margin.bottom).max(0.0),
-        };
-        let at = self
-            .floats
-            .place(side, margin_box, clamp_px(self.origin.y + self.top));
-        // `place` knows the root's edges, not the container's: keep the
-        // float inside its containing block.
-        let x = clamp_px(at.x - self.origin.x)
-            .min(self.width - margin_box.width)
-            .max(0.0);
-        self.out.push(Child {
-            offset: Point {
-                x: clamp_px(x + laid.margin.left),
-                y: clamp_px(at.y - self.origin.y + laid.margin.top),
-            },
-            fragment: laid.fragment,
-        });
-    }
-
-    /// The top of the line after `placed`, which a `<br clear>` ending it
-    /// moves below the floats it clears.
-    fn clear_after(&self, placed: &[Placed], y: f32) -> f32 {
-        let clear = placed
-            .iter()
-            .rev()
-            .find(|piece| piece.kind == Kind::Break)
-            .and_then(|piece| self.prepared.items.items.get(piece.item as usize))
-            .map(|item| self.styles.get(item.style).clear);
-        match clear {
-            Some(clear) => {
-                let cleared = self.floats.clear(clear, clamp_px(self.origin.y + y));
-                clamp_px(cleared - self.origin.y).max(y)
-            }
-            None => y,
-        }
-    }
-}
-
-impl Floats for Placer<'_, '_> {
-    fn float(&mut self, item: u32, now: bool) -> Option<(f32, f32)> {
-        if !now {
-            self.deferred.push(item);
-            return None;
-        }
-        self.place(item);
-        self.room = self.room_at(0.0);
-        Some(self.room)
     }
 }
