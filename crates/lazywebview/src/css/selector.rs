@@ -153,11 +153,14 @@ pub enum Simple {
 
 impl Selector {
     /// Whether the selector holds a simple selector the engine cannot
-    /// evaluate, outside a forgiving `:is(…)`.
+    /// evaluate, an `:is(…)` argument included: a forgiving `:is` that
+    /// never matches for it would still make an enclosing `:not` match.
     pub fn is_unsupported(&self) -> bool {
-        self.components
-            .iter()
-            .any(|component| matches!(component, Component::Simple(Simple::Unsupported)))
+        self.components.iter().any(|component| match component {
+            Component::Simple(Simple::Unsupported) => true,
+            Component::Simple(Simple::Is(list)) => list.iter().any(Selector::is_unsupported),
+            _ => false,
+        })
     }
 }
 

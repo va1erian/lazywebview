@@ -146,6 +146,7 @@ fn legacy_presentational_attributes() {
     let hidden = dom.add(body, "div", &[("hidden", "")]);
     let hr = dom.add(body, "hr", &[("noshade", ""), ("size", "1")]);
     let heading = dom.add(body, "h2", &[("align", "center")]);
+    let middle = dom.add(body, "h3", &[("align", "MIDDLE")]);
     let block = dom.add(body, "div", &[("align", "center")]);
     let styles = dom.cascade(800.0);
     let style = |node| style_of(&styles, node);
@@ -172,6 +173,7 @@ fn legacy_presentational_attributes() {
     assert_eq!(style(hr).border_style.top, LineStyle::Solid);
     assert_eq!(style(hr).background_color, rgb(128, 128, 128));
     assert_eq!(style(heading).inherited.text_align, TextAlign::Center);
+    assert_eq!(style(middle).inherited.text_align, TextAlign::Center);
     assert_eq!(style(block).inherited.text_align, TextAlign::WebkitCenter);
 }
 
@@ -409,6 +411,7 @@ fn values_that_depend_on_other_properties() {
     );
     let body = dom.body;
     let span = dom.add(body, "span", &[]);
+    let lined = dom.add(body, "u", &[("style", "line-height: calc(10% - 20px)")]);
     let i = dom.add(body, "i", &[]);
     let b = dom.add(body, "b", &[]);
     let tt = dom.add(body, "tt", &[]);
@@ -417,6 +420,7 @@ fn values_that_depend_on_other_properties() {
     let styles = dom.cascade(800.0);
     let style = |node| style_of(&styles, node);
     assert_eq!(style(span).vertical_align, VerticalAlign::Px(20.0));
+    assert_eq!(style(lined).inherited.line_height, LineHeight::Px(0.0));
     assert_eq!(style(i).padding.left.px, 0.0);
     assert_eq!(style(i).width, px(0.0));
     assert_eq!(style(i).margin.left, px(-4.0), "margins may be negative");

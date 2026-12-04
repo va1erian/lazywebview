@@ -178,6 +178,7 @@ fn links_negation_and_dynamic_states() {
         "p:not(::before)",
         "p:not(.x, :nth-child(1 of .y))",
         "div:not(:not(:has(a)))",
+        "div:not(:where(:has(img)))",
     ] {
         assert!(!page.matches(unsupported, page.div), "{unsupported}");
         assert!(!page.matches(unsupported, page.first), "{unsupported}");

@@ -218,7 +218,11 @@ impl<'d> Emitter<'_, 'd> {
                 self.length(&[P::Height], value, true, true);
             }
             (DIV | P, ALIGN) => self.text_align(value),
-            // Headings take the value as written: `center`, not `-webkit-center`.
+            // Headings take the value as written, `center` rather than
+            // `-webkit-center`; only `middle` is translated.
+            (H1 | H2 | H3 | H4 | H5 | H6, ALIGN) if value.eq_ignore_ascii_case("middle") => {
+                self.set(P::TextAlign, Value::Keyword(K::Center));
+            }
             (H1 | H2 | H3 | H4 | H5 | H6, ALIGN) => self.css("text-align", value),
             (_, WIDTH) if replaced => self.length(&[P::Width], value, true, true),
             (_, HEIGHT) if replaced => self.length(&[P::Height], value, true, true),

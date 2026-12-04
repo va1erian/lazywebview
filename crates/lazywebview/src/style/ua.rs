@@ -19,6 +19,7 @@ body { margin: 8px }
 p { display: block; margin-inline: 0 }
 marquee { display: inline-block }
 blockquote, figure { display: block; margin-inline: 40px }
+blockquote { margin-block-end: 1em }
 figure { margin-block: 1em }
 center { display: block; text-align: -webkit-center }
 hr {
@@ -30,12 +31,12 @@ audio { width: 300px; height: 54px }
 video { object-fit: contain }
 video, canvas, img { overflow: clip }
 iframe, embed, object { overflow: clip !important }
-h1 { display: block; font-size: 2em; margin-inline: 0; font-weight: bold }
-h2 { display: block; font-size: 1.5em; margin-inline: 0; font-weight: bold }
-h3 { display: block; font-size: 1.17em; margin-inline: 0; font-weight: bold }
-h4 { display: block; margin-inline: 0; font-weight: bold }
-h5 { display: block; font-size: .83em; margin-inline: 0; font-weight: bold }
-h6 { display: block; font-size: .67em; margin-inline: 0; font-weight: bold }
+h1 { display: block; font-size: 2em; margin-block-end: 0.67em; margin-inline: 0; font-weight: bold }
+h2 { display: block; font-size: 1.5em; margin-block-end: 0.83em; margin-inline: 0; font-weight: bold }
+h3 { display: block; font-size: 1.17em; margin-block-end: 1em; margin-inline: 0; font-weight: bold }
+h4 { display: block; margin-block-end: 1.33em; margin-inline: 0; font-weight: bold }
+h5 { display: block; font-size: .83em; margin-block-end: 1.67em; margin-inline: 0; font-weight: bold }
+h6 { display: block; font-size: .67em; margin-block-end: 2.33em; margin-inline: 0; font-weight: bold }
 table {
   display: table; box-sizing: border-box; border-spacing: 2px; border-collapse: separate;
   text-indent: initial
@@ -52,15 +53,15 @@ td:not(table td), th:not(table th) { padding: 1px }
 th { font-weight: bold; text-align: -internal-center }
 caption { display: table-caption; text-align: -webkit-center }
 ul, menu, dir {
-  display: block; list-style-type: disc; padding-inline-start: 40px
+  display: block; list-style-type: disc; margin-block-end: 1em; padding-inline-start: 40px
 }
-ol { display: block; list-style-type: decimal; padding-inline-start: 40px }
+ol { display: block; list-style-type: decimal; margin-block-end: 1em; padding-inline-start: 40px }
 li { display: list-item; text-align: match-parent }
 :is(dir, dl, menu, ol, ul) :is(dir, dl, menu, ol, ul) { margin-block: 0 }
 :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: circle }
 :is(dir, menu, ol, ul) :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: square }
 dd { display: block; margin-inline-start: 40px }
-dl { display: block }
+dl { display: block; margin-block-end: 1em }
 form { display: block; margin-top: 0 }
 :-webkit-any(table, thead, tbody, tfoot, tr) > form { display: none !important }
 fieldset {
@@ -127,12 +128,13 @@ slot { display: contents }
 /// Chrome's `__qem` margins, added after [`STANDARDS`], so with the same
 /// specificity they still win over its rules.
 const QUIRKY_MARGINS: &str = r#"
-p, blockquote, ul, menu, dir, ol, dl, h3, pre, xmp, plaintext, listing { margin-block: 1em }
-h1 { margin-block: 0.67em }
-h2 { margin-block: 0.83em }
-h4 { margin-block: 1.33em }
-h5 { margin-block: 1.67em }
-h6 { margin-block: 2.33em }
+p, pre, xmp, plaintext, listing { margin-block: 1em }
+blockquote, ul, menu, dir, ol, dl, h3 { margin-block-start: 1em }
+h1 { margin-block-start: 0.67em }
+h2 { margin-block-start: 0.83em }
+h4 { margin-block-start: 1.33em }
+h5 { margin-block-start: 1.67em }
+h6 { margin-block-start: 2.33em }
 "#;
 
 const QUIRKS: &str = r#"
@@ -193,13 +195,15 @@ mod tests {
             dom.sheet(".flat { margin-top: 0 }");
             let body = dom.body;
             let p = dom.add(body, "p", &[]);
-            let flat = dom.add(body, "h1", &[("class", "flat")]);
+            let flat = dom.add(body, "p", &[("class", "flat")]);
+            let heading = dom.add(body, "h1", &[]);
             let figure = dom.add(body, "figure", &[]);
             let styles = dom.cascade(800.0);
             let flag = |node| crate::style::test_dom::style_of(&styles, node).margin_quirk;
             assert_eq!(flag(p), [quirks; 2]);
             assert_eq!(flag(flat), [false, quirks]);
             assert_eq!(flag(figure), [false; 2]);
+            assert_eq!(flag(heading), [quirks, false], "only the top is quirky");
         }
     }
 

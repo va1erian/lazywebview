@@ -40,7 +40,7 @@ pub fn background(
         if layer.color.is_some() {
             return invalid();
         }
-        if top.as_ref().is_none_or(|top| !top.draws()) {
+        if top.is_none() || (layer.draws() && top.as_ref().is_some_and(|top| !top.draws())) {
             top = Some(layer);
         }
     };

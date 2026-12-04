@@ -261,8 +261,9 @@ pub fn computed_value(
             let height = match value {
                 Value::Keyword(K::Normal) => Some(LineHeight::Normal),
                 Value::Number(factor) => Some(LineHeight::Number(clamp_px(*factor))),
-                _ => size.map(|l| {
-                    LineHeight::Px(clamp_px(l.px + l.percent * inherited.font_size / 100.0))
+                _ => length.map(|l| {
+                    let px = l.px + l.percent * inherited.font_size / 100.0;
+                    LineHeight::Px(clamp_px(px.max(0.0)))
                 }),
             };
             set(&mut style.inherited.line_height, height);

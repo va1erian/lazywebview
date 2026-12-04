@@ -17,13 +17,21 @@ use cssparser::{CowRcStr, Parser};
 
 use super::tokens::{PResult, invalid, keyword_of};
 
-const GENERIC: [&str; 6] = [
+/// Every generic family the host maps (`win32ui-webview`'s `families.rs`).
+const GENERIC: [&str; 13] = [
     "serif",
     "sans-serif",
     "monospace",
     "cursive",
     "fantasy",
     "system-ui",
+    "emoji",
+    "math",
+    "fangsong",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
 ];
 
 fn generic(name: &str) -> Option<&'static str> {
