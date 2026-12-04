@@ -70,6 +70,9 @@ struct Slot {
 #[derive(Debug, Default)]
 pub struct Vertical {
     pub height: f32,
+    /// The line makes no line box: Chrome reports the empty inline boxes
+    /// on it as 0×0 (`table-empty-cells`, `css-attribute-selectors-hacks`).
+    pub empty: bool,
     pub baseline: f32,
     /// Per placed piece: the baseline of the box it is in, from the line
     /// top; for an atomic inline, its own baseline; for an inline box's
@@ -163,6 +166,7 @@ impl Vertical {
             };
             self.of_piece.push(slot);
         }
+        self.empty = empty;
         self.place(empty);
         self.baselines.clear();
         let slots = &self.slots;

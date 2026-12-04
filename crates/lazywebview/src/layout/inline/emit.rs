@@ -132,7 +132,8 @@ pub fn line(
                 } else {
                     0.0
                 };
-                let fragment = inline_box(cx, parts, item, &frame, *edge, x - right, kids);
+                let end = (x - right, *edge);
+                let fragment = inline_box(cx, parts, item, &frame, end, vertical.empty, kids);
                 let outer = frames.last().map_or(Point::default(), |f| f.origin);
                 kids.push(child(frame.origin, outer, fragment));
             }
@@ -252,8 +253,8 @@ fn inline_box(
     parts: &Parts<'_>,
     item: &Item,
     frame: &Frame,
-    end_edge: bool,
-    right: f32,
+    (right, end_edge): (f32, bool),
+    empty: bool,
     kids: &mut Vec<Child>,
 ) -> FragmentId {
     let mut edges = box_edges(parts, frame.item);
@@ -263,15 +264,14 @@ fn inline_box(
     if !end_edge {
         (edges.margin.right, edges.border.right, edges.padding.right) = (0.0, 0.0, 0.0);
     }
+    let height = item.face.height()
+        + edges.padding.top
+        + edges.padding.bottom
+        + edges.border.top
+        + edges.border.bottom;
     let size = Size {
         width: clamp_px(right - frame.origin.x).max(0.0),
-        height: clamp_px(
-            item.face.height()
-                + edges.padding.top
-                + edges.padding.bottom
-                + edges.border.top
-                + edges.border.bottom,
-        ),
+        height: if empty { 0.0 } else { clamp_px(height) },
     };
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
