@@ -19,6 +19,7 @@
 //! resolve percentages against the cell's content box.
 
 mod collapse;
+mod containing;
 mod floats;
 mod flow;
 mod marker;
@@ -31,6 +32,8 @@ pub(crate) mod fixture;
 mod tests;
 
 use std::collections::HashMap;
+
+pub use self::containing::place_in_viewport;
 
 use self::collapse::Cursor;
 use self::flow::Container;
@@ -144,8 +147,9 @@ fn block_children_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidt
 }
 
 /// Lays out a block container that establishes a formatting context in
-/// `space`.
-pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
+/// `space`, its border box `forced` high if given
+/// ([`LayoutContext::layout_at_height`]).
+pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space, forced: Option<f32>) -> Laid {
     let frame = sizing::frame(cx, id, space);
     let styles = cx.styles;
     let (node, style_id) = cx
@@ -156,7 +160,13 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let extras = frame.vertical_extras();
     let fill = quirks_fill(cx, id, space.containing_height, &frame);
     let cell = is_cell_in_row(cx, id);
-    let containing_height = if cell {
+    // Not taller than its content needs: `min-height` and `max-height`
+    // clamp it as they clamp a content height.
+    let forced = forced
+        .map(|height| sizing::used_height(style, space.containing_height, extras, height - extras));
+    let containing_height = if let Some(height) = forced {
+        Some(clamp_px(height - extras).max(0.0))
+    } else if cell {
         space
             .containing_height
             .map(|height| clamp_px(height - extras).max(0.0))
@@ -190,7 +200,9 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let content =
         clamp_px(cursor.content_bottom() + container.end(cursor.pending())).max(floats.bottom());
     let needed = clamp_px(content + extras);
-    let height = if cell {
+    let height = if let Some(height) = forced {
+        height
+    } else if cell {
         // A cell is as tall as its row (C3's second pass) and at least its
         // own `height`, which in a table is a minimum.
         let own = sizing::definite_height(style, None, extras).unwrap_or(0.0);
@@ -203,6 +215,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         width: frame.width,
         height,
     };
+    containing::resolve(cx, id, &frame, size, &mut kids, 0);
     let kind = FragmentKind::Box {
         layout_box: id,
         edges: frame.edges(),

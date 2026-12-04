@@ -1,13 +1,13 @@
 {
  "block-absolute-ancestor.480.fixed": {
   "dom": 1.0,
-  "layout": 0.6667,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
  "block-absolute-ancestor.800.fixed": {
   "dom": 1.0,
-  "layout": 0.6667,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -18,6 +18,42 @@
   "text": 1.0
  },
  "block-absolute-auto-margins.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-bottom-auto-height.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-bottom-auto-height.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-fixed-in-cell.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-fixed-in-cell.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-held-float.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-held-float.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
@@ -35,6 +71,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "block-absolute-nested-context.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-nested-context.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-positioned-cell.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.8,
+  "style": 1.0,
+  "text": 0.6
+ },
+ "block-absolute-positioned-cell.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.8,
+  "style": 1.0,
+  "text": 0.6
+ },
  "block-absolute-static-position.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -42,6 +102,18 @@
   "text": 1.0
  },
  "block-absolute-static-position.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-stretch.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-stretch.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,

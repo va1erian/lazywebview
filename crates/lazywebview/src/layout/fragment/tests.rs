@@ -119,3 +119,29 @@ fn text_round_trips_and_bad_ranges_read_empty() {
     assert_eq!(tree.text(&range), "hello");
     assert_eq!(tree.text(&(3..99)), "");
 }
+
+#[test]
+fn walk_skips_anchors_and_parents_know_they_hold_one() {
+    let mut tree = FragmentTree::default();
+    let anchor = tree.push_anchor(BoxId(1), StyleId(0), false);
+    let leaf = boxed(&mut tree, 10.0, 10.0, &[]);
+    let middle = boxed(
+        &mut tree,
+        50.0,
+        50.0,
+        &[at(1.0, 1.0, anchor), at(2.0, 2.0, leaf)],
+    );
+    let root = boxed(&mut tree, 100.0, 100.0, &[at(0.0, 0.0, middle)]);
+    tree.set_root(at(0.0, 0.0, root));
+    let entered: Vec<FragmentId> = tree
+        .walk()
+        .filter_map(|visit| match visit {
+            Visit::Enter(id, _) => Some(id),
+            Visit::Leave(_) => None,
+        })
+        .collect();
+    assert_eq!(entered, [root, middle, leaf]);
+    assert!(tree.is_anchor(anchor) && !tree.is_anchor(middle));
+    assert!(tree.holds_anchor(root) && tree.holds_anchor(middle));
+    assert!(!tree.holds_anchor(leaf));
+}
