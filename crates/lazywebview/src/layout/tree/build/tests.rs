@@ -41,6 +41,18 @@ fn display_none_subtrees_get_no_boxes() {
 }
 
 #[test]
+fn noscript_gets_no_box() {
+    let document = crate::html::parse("<p>a<noscript>b</noscript>c</p>");
+    let mut styles = cascade(&document, &MEDIA);
+    let tree = build(&document, &mut styles);
+    let texts = (0..tree.len())
+        .filter_map(|index| tree.get(BoxId(index as u32)))
+        .filter(|b| b.kind == BoxKind::Text)
+        .count();
+    assert_eq!(texts, 2, "only a and c get a box");
+}
+
+#[test]
 fn nesting_beyond_the_limit_gets_no_boxes() {
     let mut document = crate::html::parse("");
     let mut parent = document.html_child(known::BODY).unwrap_or(document.root());

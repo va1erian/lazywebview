@@ -260,6 +260,9 @@ fn kind_of(document: &Document, styles: &Styles, node: NodeId) -> Option<BoxKind
     };
     Some(match style.display {
         Display::None => return None,
+        // Scripting is on, as in the reference, so Chrome builds no box for
+        // `<noscript>` although its computed display stays `inline`.
+        _ if element.is_html(known::NOSCRIPT) => return None,
         _ if element.is_html(known::IMG) => BoxKind::Replaced,
         _ if element.is_html(known::BR) => BoxKind::LineBreak,
         Display::Inline => BoxKind::Inline,
