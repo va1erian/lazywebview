@@ -566,8 +566,8 @@
  "css-img-align-values.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
-  "style": 0.9474,
-  "text": 0.875
+  "style": 1.0,
+  "text": 1.0
  },
  "css-img-align-values.480.real": {
   "dom": 1.0,
@@ -579,8 +579,8 @@
  "css-img-align-values.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
-  "style": 0.9474,
-  "text": 0.875
+  "style": 1.0,
+  "text": 1.0
  },
  "css-img-align-values.800.real": {
   "dom": 1.0,
@@ -1713,9 +1713,9 @@
  },
  "m06.480.fixed": {
   "dom": 1.0,
-  "layout": 0.9852,
-  "style": 0.9762,
-  "text": 0.9724
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
  },
  "m06.480.real": {
   "dom": 1.0,
@@ -1726,9 +1726,9 @@
  },
  "m06.800.fixed": {
   "dom": 1.0,
-  "layout": 0.9851,
-  "style": 0.9762,
-  "text": 0.9732
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
  },
  "m06.800.real": {
   "dom": 1.0,
