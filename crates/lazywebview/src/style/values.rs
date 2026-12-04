@@ -272,6 +272,10 @@ pub fn computed_value(
             };
             set(&mut style.inherited.line_height, height);
         }
+        P::Direction => set(
+            &mut inherited.direction,
+            keyword.and_then(convert::direction),
+        ),
         P::TextAlign => {
             let parent = context.parent.inherited.text_align;
             let align = match keyword {

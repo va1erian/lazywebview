@@ -10,9 +10,10 @@
 //! aligned boxes fitted in, is the line box.
 //!
 //! The line-height quirk (quirks and limited-quirks mode): an inline box,
-//! the root included, has metrics only once text or a `<br>` is placed in
-//! it, or if it has borders, padding or margins. So an image alone on a
-//! line (in a table cell, say) makes the line exactly as tall as itself.
+//! the root included, has metrics only once text is placed in it, or a
+//! `<br>` that is the line's only content, or if it has borders, padding or
+//! margins. So an image alone on a line (in a table cell, say), with or
+//! without a `<br>` after it, makes the line exactly as tall as itself.
 
 use super::items::{Face, layout_unit_round, line_height};
 use super::wrap::{Kind, Placed};
@@ -69,6 +70,9 @@ struct Slot {
 #[derive(Debug, Default)]
 pub struct Vertical {
     pub height: f32,
+    /// The line makes no line box: Chrome reports the empty inline boxes
+    /// on it as 0×0 (`table-empty-cells`, `css-attribute-selectors-hacks`).
+    pub empty: bool,
     pub baseline: f32,
     /// Per placed piece: the baseline of the box it is in, from the line
     /// top; for an atomic inline, its own baseline; for an inline box's
@@ -99,6 +103,12 @@ impl Vertical {
         self.of_piece.clear();
         let root = self.open_slot(parts, 0, parts.root_style, parts.root_face, false);
         self.stack.push(root);
+        let content = parts.quirks
+            && placed.iter().any(|piece| match &piece.kind {
+                Kind::Text(text) => !text.is_empty(),
+                Kind::Atomic => true,
+                _ => false,
+            });
         for piece in placed {
             let current = self.stack.last().copied().unwrap_or(0);
             let item = parts.items.get(piece.item as usize);
@@ -135,18 +145,28 @@ impl Vertical {
                     self.close_slot(parts, slot);
                     slot
                 }
-                (Kind::Text(text), _) if parts.quirks && !text.is_empty() => {
-                    self.ensure_metrics(parts, current);
+                (Kind::Text(text), Some(item)) if parts.quirks && !text.is_empty() => {
+                    self.ensure_metrics(parts, current, item.style, &item.face);
                     current
                 }
-                (Kind::Break | Kind::Newline, _) if parts.quirks => {
-                    self.ensure_metrics(parts, current);
+                // A `<br>` ending a line with content (in child inline
+                // boxes, or atomic) leaves its own box without metrics:
+                // Chrome gives it a 0×0 rect on the baseline and the line no
+                // strut (`inline-br-line-height-quirks`, `-limited-quirks`,
+                // `inline-br-after-atomic-quirks`).
+                (Kind::Break, Some(item)) if parts.quirks && !content => {
+                    self.ensure_metrics(parts, current, item.style, &item.face);
+                    current
+                }
+                (Kind::Newline, Some(item)) if parts.quirks => {
+                    self.ensure_metrics(parts, current, item.style, &item.face);
                     current
                 }
                 _ => current,
             };
             self.of_piece.push(slot);
         }
+        self.empty = empty;
         self.place(empty);
         self.baselines.clear();
         let slots = &self.slots;
@@ -155,6 +175,15 @@ impl Vertical {
                 .iter()
                 .map(|&slot| slots.get(slot).map_or(0.0, |s| s.baseline)),
         );
+    }
+
+    /// Whether placed piece `index` sits in a box left without metrics: a
+    /// `<br>` there is a 0×0 box on the baseline.
+    pub fn without_metrics(&self, index: usize) -> bool {
+        self.of_piece
+            .get(index)
+            .and_then(|&slot| self.slots.get(slot))
+            .is_some_and(|slot| !slot.has_metrics)
     }
 
     fn open_slot(
@@ -188,7 +217,9 @@ impl Vertical {
         self.slots.len() - 1
     }
 
-    fn ensure_metrics(&mut self, parts: &Parts<'_>, index: usize) {
+    /// Gives box `index` the metrics of `style` and `face`: the text's or
+    /// the `<br>`'s placed in it, as Blink's `EnsureTextMetrics` does.
+    fn ensure_metrics(&mut self, parts: &Parts<'_>, index: usize, style: StyleId, face: &Face) {
         let Some(slot) = self.slots.get_mut(index) else {
             return;
         };
@@ -196,7 +227,7 @@ impl Vertical {
             return;
         }
         slot.has_metrics = true;
-        let metrics = text_metrics(parts.styles.get(slot.style), &slot.face);
+        let metrics = text_metrics(parts.styles.get(style), face);
         slot.extent = Some(Extent::unite(slot.extent, metrics));
     }
 

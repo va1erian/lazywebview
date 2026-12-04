@@ -109,13 +109,18 @@ pub fn line(
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
                 let margin = if *edge { edges.margin.left } else { 0.0 };
+                // On an empty line Chrome's 0×0 box sits at the line top,
+                // moved only by its `vertical-align`.
+                let top = if vertical.empty {
+                    baseline - vertical.baseline
+                } else {
+                    baseline - item.face.ascent - edges.padding.top - edges.border.top
+                };
                 frames.push(Frame {
                     item: piece.item,
                     origin: Point {
                         x: clamp_px(x + margin),
-                        y: clamp_px(
-                            baseline - item.face.ascent - edges.padding.top - edges.border.top,
-                        ),
+                        y: clamp_px(top),
                     },
                     kids: kids.len(),
                     edge: *edge,
@@ -132,7 +137,8 @@ pub fn line(
                 } else {
                     0.0
                 };
-                let fragment = inline_box(cx, parts, item, &frame, *edge, x - right, kids);
+                let end = (x - right, *edge);
+                let fragment = inline_box(cx, parts, item, &frame, end, vertical.empty, kids);
                 let outer = frames.last().map_or(Point::default(), |f| f.origin);
                 kids.push(child(frame.origin, outer, fragment));
             }
@@ -149,14 +155,16 @@ pub fn line(
                 x = clamp_px(x + piece.width);
             }
             Kind::Break | Kind::Newline => {
+                let bare = piece.kind == Kind::Break && vertical.without_metrics(index);
                 let fragment = if piece.kind == Kind::Break {
-                    break_box(cx, item)
+                    break_box(cx, item, bare)
                 } else {
                     text_fragment(cx, item, "", 0.0, 0.0)
                 };
+                let ascent = if bare { 0.0 } else { item.face.ascent };
                 let at = Point {
                     x,
-                    y: clamp_px(baseline - item.face.ascent),
+                    y: clamp_px(baseline - ascent),
                 };
                 kids.push(child(at, parent, fragment));
             }
@@ -250,8 +258,8 @@ fn inline_box(
     parts: &Parts<'_>,
     item: &Item,
     frame: &Frame,
-    end_edge: bool,
-    right: f32,
+    (right, end_edge): (f32, bool),
+    empty: bool,
     kids: &mut Vec<Child>,
 ) -> FragmentId {
     let mut edges = box_edges(parts, frame.item);
@@ -261,15 +269,14 @@ fn inline_box(
     if !end_edge {
         (edges.margin.right, edges.border.right, edges.padding.right) = (0.0, 0.0, 0.0);
     }
+    let height = item.face.height()
+        + edges.padding.top
+        + edges.padding.bottom
+        + edges.border.top
+        + edges.border.bottom;
     let size = Size {
         width: clamp_px(right - frame.origin.x).max(0.0),
-        height: clamp_px(
-            item.face.height()
-                + edges.padding.top
-                + edges.padding.bottom
-                + edges.border.top
-                + edges.border.bottom,
-        ),
+        height: if empty { 0.0 } else { clamp_px(height) },
     };
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
@@ -308,14 +315,14 @@ fn text_fragment(
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }
 
-fn break_box(cx: &mut LayoutContext<'_>, item: &Item) -> FragmentId {
+fn break_box(cx: &mut LayoutContext<'_>, item: &Item, bare: bool) -> FragmentId {
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
         edges: BoxEdges::default(),
     };
     let size = Size {
         width: 0.0,
-        height: item.face.height(),
+        height: if bare { 0.0 } else { item.face.height() },
     };
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }

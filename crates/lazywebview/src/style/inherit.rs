@@ -70,6 +70,7 @@ pub fn copy(property: PropertyId, from: &ComputedStyle, to: &mut ComputedStyle) 
         P::FontWeight => target.font_weight = source.font_weight,
         P::FontStyle => target.font_style = source.font_style,
         P::LineHeight => target.line_height = source.line_height,
+        P::Direction => target.direction = source.direction,
         P::TextAlign => target.text_align = source.text_align,
         P::TextIndent => target.text_indent = source.text_indent,
         P::TextDecorationLine => to.text_decoration_line = from.text_decoration_line,

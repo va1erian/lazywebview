@@ -277,6 +277,8 @@ keywords! {
     WebkitXxxLarge = "-webkit-xxx-large",
     Smaller = "smaller",
     Larger = "larger",
+    Ltr = "ltr",
+    Rtl = "rtl",
     Start = "start",
     End = "end",
     Center = "center",

@@ -204,6 +204,7 @@ pub fn parse_longhand(
         P::FontWeight => font_weight(input),
         P::FontStyle => font_style(input),
         P::LineHeight => line_height(input),
+        P::Direction => keyword(input, &[K::Ltr, K::Rtl]),
         P::TextAlign => {
             let align = expect_keyword(input, TEXT_ALIGN)?;
             if align.is_internal() && !context.mode.user_agent {

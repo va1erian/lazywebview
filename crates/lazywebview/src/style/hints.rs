@@ -7,6 +7,7 @@ use crate::css::value::{Keyword, SpecifiedLength, TextRange, Value};
 use crate::css::{Declaration, ParseMode, PropertyId, parse_value};
 use crate::dom::{Document, Element, LocalName, Names, Namespace, NodeId, known};
 
+use super::Direction;
 use super::legacy::{self, Dimension};
 use super::table_hints;
 
@@ -65,12 +66,75 @@ pub fn collect<'d>(
     for attribute in &element.attributes {
         emit.attribute(names, element, attribute.name, &attribute.value);
     }
+    if let Some(dir) = element.attribute(known::DIR) {
+        direction(&mut emit, document, node, dir);
+    }
     match element.name {
         known::TABLE => table_hints::table(&mut emit, names, element),
         known::CAPTION => table_hints::caption(&mut emit, element),
         known::TD | known::TH => table_hints::cell(&mut emit, document, names, node),
         _ => {}
     }
+}
+
+/// A valid `dir` value: `Some(None)` for `auto`.
+fn dir_value(value: &str) -> Option<Option<Direction>> {
+    if value.eq_ignore_ascii_case("ltr") {
+        Some(Some(Direction::Ltr))
+    } else if value.eq_ignore_ascii_case("rtl") {
+        Some(Some(Direction::Rtl))
+    } else if value.eq_ignore_ascii_case("auto") {
+        Some(None)
+    } else {
+        None
+    }
+}
+
+/// `dir`: `ltr` and `rtl` as written, `auto` from the element's text.
+fn direction(emit: &mut Emitter<'_, '_>, document: &Document, node: NodeId, value: &str) {
+    let direction = match dir_value(value) {
+        Some(Some(direction)) => direction,
+        Some(None) => auto_direction(document, node),
+        None => return,
+    };
+    let keyword = match direction {
+        Direction::Ltr => K::Ltr,
+        Direction::Rtl => K::Rtl,
+    };
+    emit.set(P::Direction, Value::Keyword(keyword));
+}
+
+/// The direction of the first strong character in `root`'s text, skipping
+/// the elements that set their own (HTML's "auto directionality"); `ltr`
+/// when there is none. Those skipped include every nested `dir=auto`, so
+/// each text node is read for one element at most.
+fn auto_direction(document: &Document, root: NodeId) -> Direction {
+    let mut next = document.first_child(root);
+    while let Some(node) = next {
+        if let Some(found) = document
+            .text(node)
+            .and_then(|text| text.chars().find_map(Direction::of_char))
+        {
+            return found;
+        }
+        let skip = document.element(node).is_some_and(|element| {
+            matches!(
+                element.name,
+                known::BDI | known::SCRIPT | known::STYLE | known::TEXTAREA
+            ) || element.attribute(known::DIR).and_then(dir_value).is_some()
+        });
+        next = if skip {
+            None
+        } else {
+            document.first_child(node)
+        };
+        let mut at = node;
+        while next.is_none() && at != root {
+            next = document.next_sibling(at);
+            at = document.parent(at).unwrap_or(root);
+        }
+    }
+    Direction::Ltr
 }
 
 /// Builds hints.
@@ -345,5 +409,70 @@ fn hr_attribute(
             emit.css("background-color", "gray");
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_dom::TestDom;
+    use super::*;
+
+    #[test]
+    fn dir_sets_an_inherited_direction_that_css_overrides() {
+        let mut dom = TestDom::new();
+        dom.sheet(".ltr { direction: ltr } .bad { direction: auto }");
+        let body = dom.body;
+        let rtl = dom.add(body, "div", &[("dir", "RTL")]);
+        let child = dom.add(rtl, "span", &[]);
+        let styled = dom.add(rtl, "p", &[("class", "ltr"), ("dir", "rtl")]);
+        let invalid = dom.add(rtl, "p", &[("dir", "up"), ("class", "bad")]);
+        let auto_rtl = dom.add(body, "p", &[("dir", "auto")]);
+        let skipped = dom.add(auto_rtl, "b", &[("dir", "ltr")]);
+        dom.text(skipped, "aaaa");
+        dom.text(auto_rtl, "12 \u{05D0}");
+        let auto_empty = dom.add(rtl, "p", &[("dir", "auto")]);
+        dom.text(auto_empty, "12 !");
+        let auto_through = dom.add(body, "p", &[("dir", "auto")]);
+        let invalid_inside = dom.add(auto_through, "b", &[("dir", "up")]);
+        dom.text(invalid_inside, "\u{05D0}");
+        let inline = dom.add(body, "p", &[("style", "direction: rtl")]);
+        let direction = |node| dom.style(node).inherited.direction;
+        assert_eq!(direction(body), Direction::Ltr);
+        assert_eq!(direction(rtl), Direction::Rtl);
+        assert_eq!(direction(child), Direction::Rtl);
+        assert_eq!(direction(styled), Direction::Ltr);
+        assert_eq!(direction(invalid), Direction::Rtl);
+        assert_eq!(direction(auto_rtl), Direction::Rtl);
+        assert_eq!(direction(skipped), Direction::Ltr);
+        assert_eq!(direction(auto_empty), Direction::Ltr);
+        assert_eq!(direction(auto_through), Direction::Rtl);
+        assert_eq!(direction(inline), Direction::Rtl);
+    }
+
+    #[test]
+    fn strong_characters() {
+        assert_eq!(Direction::of_char('a'), Some(Direction::Ltr));
+        assert_eq!(Direction::of_char('\u{05D0}'), Some(Direction::Rtl));
+        assert_eq!(Direction::of_char('\u{0627}'), Some(Direction::Rtl));
+        assert_eq!(Direction::of_char('\u{0661}'), None);
+        assert_eq!(Direction::of_char('1'), None);
+        assert_eq!(Direction::of_char(' '), None);
+        assert_eq!(Direction::of_char('\u{FFFC}'), None);
+        assert_eq!(Direction::of_char('\u{FEFF}'), None);
+    }
+
+    /// Nested `dir=auto` with no strong character anywhere: each walk
+    /// stops at the next `dir`, so the cascade stays linear.
+    #[test]
+    fn deep_dir_auto_is_linear() {
+        let mut dom = TestDom::new();
+        let mut parent = dom.body;
+        for _ in 0..2_000 {
+            parent = dom.add(parent, "span", &[("dir", "auto")]);
+            dom.text(parent, "12 ");
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(dom.style(parent).inherited.direction, Direction::Ltr);
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
     }
 }

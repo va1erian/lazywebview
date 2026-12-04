@@ -2,6 +2,7 @@
 //! cascade involved) whose expected numbers are read off the references in
 //! `corpus/micro/ref/inline-*.fixed.json`, laid out with LwFixed's metrics.
 
+mod bidi;
 mod breaking;
 mod chrome;
 mod spacing;
