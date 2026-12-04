@@ -214,6 +214,11 @@ impl Cursor {
         }
     }
 
+    /// Makes the content at least `bottom` high from the content-box top.
+    pub fn reach(&mut self, bottom: f32) {
+        self.bottom = self.bottom.max(clamp_px(bottom));
+    }
+
     /// Whether nothing has resolved the container's top margin.
     pub fn is_open(&self) -> bool {
         self.open

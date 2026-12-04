@@ -21,6 +21,7 @@
 mod collapse;
 mod floats;
 mod flow;
+mod marker;
 pub mod sizing;
 
 #[cfg(test)]
@@ -116,6 +117,14 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let mut cursor = Cursor::closed(0.0, Default::default());
     let mut kids = cx.block_cache.buffers.pop().unwrap_or_default();
     let baselines = flow::content(cx, &container, &mut cursor, &mut floats, &mut kids);
+    let baselines = marker::place(
+        cx,
+        &container,
+        &mut cursor,
+        &mut floats,
+        baselines,
+        &mut kids,
+    );
     // A formatting context root contains its children's margins and its
     // floats (§10.6.7).
     let content =

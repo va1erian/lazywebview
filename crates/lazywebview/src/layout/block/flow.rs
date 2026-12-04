@@ -11,6 +11,7 @@
 
 use super::collapse::{Above, Cursor, Placed, Strut};
 use super::floats::{self, release};
+use super::marker;
 use super::sizing::{self, Frame};
 use super::{children_containing_height, establishes_formatting_context, quirks_fill};
 use crate::geom::{Point, Size};
@@ -98,8 +99,9 @@ pub(super) fn content(
         let style = styles.get(child_box.style);
         let was_open = cursor.is_open();
         let (y, child_baselines) = match child_box.kind {
-            // Outside markers are placed by `list.rs`; inline-level kinds
-            // never reach a container of blocks (the builder wraps them).
+            // Outside markers are placed after the content (`marker.rs`);
+            // inline-level kinds never reach a container of blocks (the
+            // builder wraps them).
             BoxKind::Marker(_)
             | BoxKind::Inline
             | BoxKind::Text
@@ -250,6 +252,7 @@ pub(super) fn in_flow(
         Cursor::closed(clamp_px(border_top + origin.y), top)
     };
     let baselines = content(cx, &container, &mut cursor, floats, kids);
+    let baselines = marker::place(cx, &container, &mut cursor, floats, baselines, kids);
     let (height, placed) = finish(style, &container, parent.containing_height, &cursor, fill);
     if cursor.is_open() && !placed.through {
         // Its height resolved its top; one that collapses through leaves
