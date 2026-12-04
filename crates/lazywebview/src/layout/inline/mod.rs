@@ -334,7 +334,13 @@ fn align(
     width: f32,
     indent: f32,
 ) -> emit::Placement {
-    let free = clamp_px(width - line.width);
+    let mut free = clamp_px(width - line.width);
+    // Spaces ending the last line or a forced break hang only where they
+    // do not fit (CSS Text 3 §4.1.3: they hang conditionally), so the part
+    // that fits is aligned with the text (`inline-pre-wrap-align-spaces`).
+    if line.forced || line.last {
+        free = clamp_px(free - line.hang.min(free).max(0.0));
+    }
     // `rtl`: the indent is on the right, inside `line.width`.
     let rtl = style.inherited.direction == Direction::Rtl;
     let mut placement = emit::Placement {
