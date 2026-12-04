@@ -56,9 +56,11 @@ string.
 
 On lazywebview's side a margin or padding that computes to a length in px is
 reported from the computed style, so the `style` layer does not wait for
-layout; `auto` and percentages are reported as layout used them (the
-element's first box fragment), or, for an element without a box, as Chrome
-serialises the computed value (`auto`, `10%`, `calc(10% + 4px)`).
+layout. `auto` and percentages are reported as layout used them (the
+element's first box fragment), but only for an element Chrome lays out as a
+box (anything but a non-replaced `display: inline`): an inline box, and an
+element without a box at all, report the computed value as Chrome serialises
+it (`auto`, `10%`, `calc(10% + 4px)`), even when the inline has fragments.
 
 `quirks` is `document.compatMode === "BackCompat"`; limited-quirks mode reads
 as `false` there, so `doctype` (name, public id, system id, or `null`) is what
