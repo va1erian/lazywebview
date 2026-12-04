@@ -59,8 +59,10 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.
 - `text-overflow: ellipsis` is laid out left to right only: an rtl line is
   clipped without an ellipsis. Text past the ellipsis is kept as empty text
-  fragments, so a host's copy of a cut line loses the hidden part. No
-  fixture.
+  fragments, so a host's copy of a cut line loses the hidden part and gets
+  the `…`. An atomic inline past the edge is drawn clipped where Chrome hides
+  it, and the `…` then goes after it, out of sight
+  (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
 - An empty inline beside a float whose padding or margin is a percentage:
   the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).

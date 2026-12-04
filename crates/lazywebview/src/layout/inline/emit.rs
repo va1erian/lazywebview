@@ -11,7 +11,7 @@
 //! empty text fragment there.
 
 use super::Prepared;
-use super::ellipsis::{self, Cut};
+use super::ellipsis::Cut;
 use super::items::{Face, Item};
 use super::line_box::{Vertical, atomic_extent};
 use super::wrap::{Kind, Placed};
@@ -176,6 +176,9 @@ pub fn line(
                     kids.push(child(at, parent, laid.fragment));
                 }
                 x = clamp_px(x + piece.width);
+                if let Some(cut) = &mut cut {
+                    cut.atomic(x);
+                }
             }
             Kind::Break | Kind::Newline => {
                 let bare = piece.kind == Kind::Break && vertical.without_metrics(index);
@@ -204,6 +207,9 @@ pub fn line(
         parent,
         kids,
     );
+    if let Some(cut) = cut {
+        kids.push(cut.ellipsis(cx, parts));
+    }
     let kind = FragmentKind::Line {
         baseline: vertical.baseline,
         forced_break: placement.forced,
@@ -260,17 +266,10 @@ fn flush(
     if string.is_empty() {
         return;
     }
-    if let Some(cut) = cut {
-        let run = ellipsis::Run {
-            item,
-            text: string,
-            at: run.at,
-            width: run.width,
-            justify,
-        };
-        if cut.run(cx, parts, &run, parent, kids) {
-            return;
-        }
+    if let Some(cut) = cut
+        && cut.run(cx, parts, item, string, run.at, run.width, parent, kids)
+    {
+        return;
     }
     let fragment = text_fragment(cx, item, string, run.width, justify);
     kids.push(child(run.at, parent, fragment));

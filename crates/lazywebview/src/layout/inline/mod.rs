@@ -207,7 +207,7 @@ fn lay_out(
     let mut vertical = Vertical::default();
     let mut kids = Vec::new();
     let rtl = style.inherited.direction == Direction::Rtl;
-    let ellipsis = Ellipsis::of(cx, style, root_face).filter(|_| !rtl);
+    let ellipsis = Ellipsis::of(cx, clip_style(cx, container, style), root_face).filter(|_| !rtl);
     let mut reorder = bidi::Reorder::default();
     let bidi_parts = bidi::Parts {
         items: &prepared.items,
@@ -267,7 +267,8 @@ fn lay_out(
         }
         vertical.compute(&vertical_parts, &placed, empty);
         let ellipsis_top = clamp_px(vertical.baseline - root_face.ascent);
-        placement.cut = ellipsis.and_then(|e| e.cut(line.width, width, ellipsis_top));
+        placement.cut =
+            ellipsis.and_then(|e| e.cut(line.width, width, placement.start, ellipsis_top));
         spent = spent.saturating_add(placed.len());
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
@@ -293,6 +294,21 @@ fn lay_out(
             baselines,
         },
     )
+}
+
+/// The style whose `overflow` and `text-overflow` cut the container's
+/// lines: its own, or an anonymous block's parent's.
+fn clip_style<'a>(
+    cx: &LayoutContext<'a>,
+    container: BoxId,
+    style: &'a ComputedStyle,
+) -> &'a ComputedStyle {
+    let anonymous = cx.boxes.get(container).is_some_and(|b| b.node.is_none());
+    let parent = || cx.boxes.parent(container).and_then(|p| cx.boxes.get(p));
+    match parent().filter(|_| anonymous) {
+        Some(parent) => cx.styles.get(parent.style),
+        None => style,
+    }
 }
 
 /// `text-indent`, for the container's first formatted line: an anonymous
