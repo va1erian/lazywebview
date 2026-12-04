@@ -18,7 +18,7 @@ use std::ops::Range;
 use self::end::{cut_word, trim_end};
 use super::Prepared;
 use super::items::Item;
-use super::pieces::{Measure, Piece, PieceKind, empty_boxes_end};
+use super::pieces::{Measure, Piece, PieceKind, kept_boxes_end};
 use crate::limits::clamp_px;
 use crate::style::{OverflowWrap, Styles, WordBreak};
 
@@ -83,6 +83,8 @@ struct Mark {
     placed: usize,
     position: usize,
     partial: Option<(u32, f32)>,
+    /// The line is full there: what came before overflows it.
+    full: bool,
 }
 
 /// A line's start, kept to lay the line out again lower down.
@@ -266,10 +268,10 @@ impl Breaker {
                     content |= start < word.text.end;
                     if word.break_after {
                         if overflowing {
-                            self.take_ends(cx, out);
+                            self.take_ends(cx, out, true);
                             break;
                         }
-                        mark = Some(self.mark(out));
+                        mark = Some(self.mark(out, x > available + EPSILON));
                     }
                 }
                 PieceKind::Tab(tab) => {
@@ -292,10 +294,10 @@ impl Breaker {
                     spaces_from = None;
                     if tab.break_after {
                         if overflowing {
-                            self.take_ends(cx, out);
+                            self.take_ends(cx, out, true);
                             break;
                         }
-                        mark = Some(self.mark(out));
+                        mark = Some(self.mark(out, x > available + EPSILON));
                     }
                 }
                 PieceKind::Atomic { break_after } => {
@@ -321,10 +323,10 @@ impl Breaker {
                     spaces_from = None;
                     if *break_after {
                         if overflowing {
-                            self.take_ends(cx, out);
+                            self.take_ends(cx, out, true);
                             break;
                         }
-                        mark = Some(self.mark(out));
+                        mark = Some(self.mark(out, x > available + EPSILON));
                     }
                 }
                 PieceKind::Open | PieceKind::Close => {
@@ -371,11 +373,12 @@ impl Breaker {
         Some(self.finish(cx, out, forced, indent))
     }
 
-    fn mark(&self, out: &[Placed]) -> Mark {
+    fn mark(&self, out: &[Placed], full: bool) -> Mark {
         Mark {
             placed: out.len(),
             position: self.position,
             partial: self.partial,
+            full,
         }
     }
 
@@ -385,18 +388,17 @@ impl Breaker {
         out.truncate(mark.placed);
         self.position = mark.position;
         self.partial = mark.partial;
-        self.take_ends(cx, out);
+        self.take_ends(cx, out, mark.full);
     }
 
     /// Puts on this line, at a break opportunity, the box ends at the
     /// current position and the boxes that open and close there with
     /// nothing in them, even past the line's end: Chrome breaks after them,
-    /// so their edges do not shift the next line (`inline-empty-box-line-end`).
-    /// A box that opens there and holds content starts the next line
-    /// (on a line already full, Chrome keeps its start edge: `KNOWN.md`).
-    fn take_ends(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>) {
+    /// so their edges do not shift the next line (`inline-empty-box-line-end`),
+    /// and on a `full` line the start edges before them ([`kept_boxes_end`]).
+    fn take_ends(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>, full: bool) {
         let pieces = &cx.prepared.pieces;
-        let end = empty_boxes_end(pieces, self.position);
+        let end = kept_boxes_end(pieces, self.position, full);
         let mut depth = 0usize;
         for piece in pieces.get(self.position..end).unwrap_or_default() {
             let width = cx.width(piece.item);

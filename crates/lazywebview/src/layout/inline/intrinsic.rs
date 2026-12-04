@@ -14,7 +14,7 @@
 
 use super::Prepared;
 use super::items::{Item, ItemKind};
-use super::pieces::{Measure, PieceKind, Spacing, empty_boxes_end};
+use super::pieces::{Measure, PieceKind, Spacing, kept_boxes_end};
 use crate::dom::QuirksMode;
 use crate::layout::block::sizing;
 use crate::layout::context::{IntrinsicWidths, LayoutContext};
@@ -98,7 +98,7 @@ pub fn widths(
                 }
                 sums.trailing = if word.collapsible { word.space } else { 0.0 };
                 if word.break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
                 } else if !cut_anywhere {
                     sums.add(0.0, word.space);
                 }
@@ -108,7 +108,7 @@ pub fn widths(
                 sums.add(advance, advance);
                 sums.trailing = 0.0;
                 if tab.break_after {
-                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
                 }
             }
             PieceKind::Open | PieceKind::Close => {
@@ -126,7 +126,7 @@ pub fn widths(
                 sums.add(contribution.max, contribution.min);
                 sums.trailing = 0.0;
                 if *break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    run_end = Some(empty_boxes_end(&prepared.pieces, index + 1));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
                 }
             }
             PieceKind::Break | PieceKind::Newline => sums.end_line(),
