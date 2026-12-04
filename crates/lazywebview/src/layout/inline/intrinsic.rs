@@ -73,7 +73,8 @@ pub fn widths(
     });
     let mut sums = Sums::default();
     sums.add(indent, indent);
-    // A run ends at a wrap opportunity, after the empty boxes there.
+    // A run ends at a wrap opportunity, after the boxes a full line keeps
+    // there: at min-content every line is full.
     let mut run_end = None;
     for (index, piece) in prepared.pieces.iter().enumerate() {
         if run_end == Some(index) {
@@ -98,7 +99,7 @@ pub fn widths(
                 }
                 sums.trailing = if word.collapsible { word.space } else { 0.0 };
                 if word.break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, true));
                 } else if !cut_anywhere {
                     sums.add(0.0, word.space);
                 }
@@ -108,7 +109,7 @@ pub fn widths(
                 sums.add(advance, advance);
                 sums.trailing = 0.0;
                 if tab.break_after {
-                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, true));
                 }
             }
             PieceKind::Open | PieceKind::Close => {
@@ -126,7 +127,7 @@ pub fn widths(
                 sums.add(contribution.max, contribution.min);
                 sums.trailing = 0.0;
                 if *break_after && !(sticky && touches_image(cx, prepared, index)) {
-                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, false));
+                    run_end = Some(kept_boxes_end(&prepared.pieces, index + 1, true));
                 }
             }
             PieceKind::Break | PieceKind::Newline => sums.end_line(),

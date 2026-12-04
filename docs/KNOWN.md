@@ -20,12 +20,14 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   left-to-right container, nor embeddings. `unicode-bidi` would cost 42.5 KiB
   (DECISIONS.md). `parse-entities-bidi` (real mode only).
 - List bullets (`disc`, `circle`, `square`) are drawn as the symbol's glyph,
-  centred where Chrome draws its shape. The marker box is Chrome's
-  (`block-lists-markers` is exact), and so is the bullet's square in fixed
-  mode, measured from the reference: `⌊(o + 1)/2⌋` px, 1 px into the marker
-  box and `⌊3(a − o)/2⌋` px below its top (`layout/list/marker.rs` names
-  `a` and `o`). The glyph's size and height follow the font, which only
-  real-mode pixels can judge.
+  centred where Chrome draws its shape. The dump has no marker box: it shows
+  only an inside marker's advance, through the text after it
+  (`block-lists-markers` is exact). Read from that fixture's fixed-mode
+  reference PNG, Chrome's bullet is a `⌊(o + 1)/2⌋` px square, 1 px into
+  the marker box and `⌊3(a − o)/2⌋` px below the line's top, inside and
+  outside, as `layout/list/marker.rs` places it (it names `a` and `o`);
+  our glyph is centred on that square horizontally. Its size and height
+  follow the font, which only real-mode pixels can judge.
 
 **Boxes and layout**
 
@@ -59,6 +61,12 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture:
   only real-mode pixels can see it.
+- Under `white-space: pre-wrap` with `text-align: justify`, when the spaces
+  hanging through a box start before the line's end
+  (`aa bb cc <span> </span>`), Chrome keeps the last word's spaces in its
+  text rectangle; we cut them into one of their own, as where they reach
+  the end (`dump/text_rects.rs` sees the line justified). Layout is right.
+  `inline-pre-wrap-hanging-spaces` (text 0.97).
 
 **Style**
 

@@ -87,8 +87,9 @@ fn keep_all_sees_through_a_mark_that_starts_an_inline_box() {
 }
 
 /// At a break, the boxes that open and close there with nothing in them
-/// stay on the line, past its end; a box that opens there and holds content
-/// starts the next one (`inline-empty-box-line-end`).
+/// stay on the line, past its end; on a line already full, so do the start
+/// edges of a box that holds content, before an empty box, and only the
+/// content starts the next line (`inline-box-edge-at-full-line`).
 #[test]
 fn empty_boxes_at_a_break_stay_on_the_line() {
     let mut page = Page::new();
@@ -104,7 +105,7 @@ fn empty_boxes_at_a_break_stay_on_the_line() {
     let text = page.text(full, "cc");
     let laid = lay_out(&page, 800.0);
     laid.assert_box(empty, [168.0, 8.0, 8.0, 16.0]);
-    laid.assert_box(full, [8.0, 24.0, 48.0, 16.0]);
-    laid.assert_box(inner, [12.0, 24.0, 8.0, 16.0]);
-    laid.assert_lines(text, &[[20.0, 24.0, 32.0, 16.0]]);
+    laid.assert_box(full, [8.0, 8.0, 180.0, 32.0]);
+    laid.assert_box(inner, [180.0, 8.0, 8.0, 16.0]);
+    laid.assert_lines(text, &[[8.0, 24.0, 32.0, 16.0]]);
 }

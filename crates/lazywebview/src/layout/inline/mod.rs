@@ -385,6 +385,7 @@ fn align(
         width,
         start: if rtl { 0.0 } else { indent },
         justify: 0.0,
+        widened: 0,
         forced: line.forced,
         flat: false,
         cut: None,
@@ -406,6 +407,7 @@ fn align(
             let separators = separators(placed, prepared, line.hang > 0.0);
             if separators > 0 {
                 placement.justify = free / separators as f32;
+                placement.widened = separators;
                 0.0
             } else {
                 to_start
@@ -417,7 +419,8 @@ fn align(
 }
 
 /// The word separators justification can widen: every one on the line but
-/// the hanging spaces at its end.
+/// the hanging spaces at its end, which run back through text of spaces
+/// alone (`inline-pre-wrap-hanging-spaces`).
 fn separators(placed: &[Placed], prepared: &Prepared, hanging: bool) -> usize {
     let mut count = 0usize;
     let mut trailing = 0usize;
@@ -425,7 +428,12 @@ fn separators(placed: &[Placed], prepared: &Prepared, hanging: bool) -> usize {
         if let Kind::Text(text) = &piece.kind {
             let string = prepared.items.text(text);
             count += string.chars().filter(|&c| emit::is_separator(c)).count();
-            trailing = string.len() - string.trim_end_matches(' ').len();
+            let spaces = string.len() - string.trim_end_matches(' ').len();
+            trailing = if spaces == string.len() {
+                trailing + spaces
+            } else {
+                spaces
+            };
         }
     }
     if hanging {
