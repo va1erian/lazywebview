@@ -49,6 +49,9 @@ impl Geometry {
                         }
                         (FragmentKind::Box { edges, .. }, Some(node)) => {
                             geometry.add_box(node, rect, *edges);
+                            // Layout's atomic inlines (`inline/items.rs`):
+                            // inline-level boxes that are not inline, and
+                            // `<img>`, the only replaced element.
                             let atomic = styles.get(fragment.style).display != Display::Inline
                                 || document
                                     .element(node)
