@@ -20,7 +20,7 @@ mod side;
 #[cfg(test)]
 mod tests;
 
-use self::side::Side;
+use self::side::{Side, Window};
 use crate::geom::{Point, Size};
 use crate::limits::{MAX_COORDINATE, clamp_px};
 use crate::style::{Clear, Float};
@@ -77,7 +77,10 @@ impl FloatContext {
     pub fn room(&self, top: f32, height: f32) -> Room {
         let top = clamp_px(top);
         let end = clamp_px(top + clamp_px(height));
-        self.limits(top, end, self.content_box(), 0.0).room()
+        let within = self.content_box();
+        let left = self.left.over(top, end).map(|reach| (reach, end));
+        let right = self.right.over(top, end).map(|reach| (reach, end));
+        Limits::of(left, right, within).room()
     }
 
     /// Places a float whose margin box is `size` on `side`, no higher than
@@ -103,7 +106,7 @@ impl FloatContext {
         let top = clamp_px(top).max(self.floor);
         // At or below every float's top, floats only end going down, so the
         // room over the float's whole height is the room at its top.
-        let (y, room) = self.first_fit(top, 0.0, width, within.sanitised());
+        let (y, room, _) = self.first_fit(top, 0.0, width, within.sanitised());
         let bottom = clamp_px(y + height);
         self.floor = y;
         match side {
@@ -130,7 +133,8 @@ impl FloatContext {
     pub fn fit(&self, top: f32, size: Size, within: Room) -> (f32, Room) {
         let width = clamp_px(size.width).max(0.0);
         let height = clamp_px(size.height).max(0.0);
-        self.first_fit(clamp_px(top), height, width, within.sanitised())
+        let (y, room, _) = self.first_fit(clamp_px(top), height, width, within.sanitised());
+        (y, room)
     }
 
     /// The lowest a box with `clear` may start at, given it would start at
@@ -165,76 +169,65 @@ impl FloatContext {
         }
     }
 
-    /// The edges floats leave inside `within` over `top..end` (at `top`
-    /// alone when `end <= top`), and the first top below which content
-    /// `width` wide might fit if it does not here.
-    fn limits(&self, top: f32, end: f32, within: Room, width: f32) -> Limits {
-        let (inner_left, inner_right) = (within.left, within.right());
-        // A left float reaching past `inner_right - width` leaves too little
-        // room even with no right float, and the same on the right.
-        // Only a float that narrows `within` blocks: one wider than
-        // `within` must not count floats outside it.
-        let left_blocks = clamp_px(inner_right - width).max(inner_left);
-        let right_blocks = clamp_px(-(inner_left + width)).max(-inner_right);
-        let left = self.left.over(top, end, left_blocks);
-        let right = self.right.over(top, end, right_blocks);
-        let left_edge = left.map_or(inner_left, |found| inner_left.max(found.reach));
-        let right_edge = right.map_or(inner_right, |found| inner_right.min(-found.reach));
-        // The room grows only once the floats reaching furthest on a side
-        // that narrows it end; nothing fits above a float that blocks alone.
-        let grows = pick(
-            left.filter(|found| found.reach > inner_left)
-                .map(|found| found.past_reach),
-            right
-                .filter(|found| -found.reach < inner_right)
-                .map(|found| found.past_reach),
-            f32::min,
-        );
-        let blocked = pick(
-            left.and_then(|found| found.past_blocking),
-            right.and_then(|found| found.past_blocking),
-            f32::max,
-        );
-        Limits {
-            left: left_edge,
-            right: right_edge,
-            unobstructed: left_edge <= inner_left && right_edge >= inner_right,
-            next: pick(grows, blocked, f32::max),
-        }
-    }
-
     /// The first top from `top` down where `width` fits inside `within`
     /// over `height`, and the room there; failing that, the first top where
-    /// no float narrows `within`. Each step moves below at least the floats
-    /// reaching furthest, so the walk ends within as many steps as there
-    /// are bands; a tall box skips at once below every float too wide for
-    /// it alone.
-    fn first_fit(&self, top: f32, height: f32, width: f32, within: Room) -> (f32, Room) {
+    /// no float narrows `within`. Each step moves below the float reaching
+    /// furthest on a side that narrows the room, and a window per side
+    /// keeps that float at hand, so a walk past `n` bands is `O(n)` however
+    /// tall the box. Also returns that work: bands looked at plus steps.
+    fn first_fit(&self, top: f32, height: f32, width: f32, within: Room) -> (f32, Room, usize) {
+        let mut left = Window::new(&self.left, top);
+        let mut right = Window::new(&self.right, top);
         let mut y = top;
+        let mut steps = 0usize;
         loop {
-            let limits = self.limits(y, clamp_px(y + height), within, width);
-            if limits.right - limits.left >= width || limits.unobstructed {
-                return (y, limits.room());
+            steps = steps.saturating_add(1);
+            let end = clamp_px(y + height);
+            left.slide(y, end);
+            right.slide(y, end);
+            let limits = Limits::of(left.furthest(), right.furthest(), within);
+            let work = steps
+                .saturating_add(left.entered)
+                .saturating_add(right.entered);
+            if limits.right - limits.left >= width || limits.next.is_none() {
+                return (y, limits.room(), work);
             }
             match limits.next {
                 Some(next) if next > y => y = next,
-                _ => return (y, limits.room()),
+                _ => return (y, limits.room(), work),
             }
         }
     }
 }
 
-/// What [`FloatContext::limits`] found.
+/// The edges floats leave inside a containing block over a stretch of
+/// height.
 struct Limits {
     left: f32,
     /// May be left of `left` where floats overlap.
     right: f32,
-    /// No float narrows the containing block here.
-    unobstructed: bool,
+    /// Where the floats narrowing the room there end: the first place it
+    /// may grow. `None` when no float narrows it.
     next: Option<f32>,
 }
 
 impl Limits {
+    /// From the furthest reach and its bottom on each side.
+    fn of(left: Option<(f32, f32)>, right: Option<(f32, f32)>, within: Room) -> Self {
+        let (inner_left, inner_right) = (within.left, within.right());
+        let left = left.filter(|&(reach, _)| reach > inner_left);
+        let right = right.filter(|&(reach, _)| -reach < inner_right);
+        Limits {
+            left: left.map_or(inner_left, |(reach, _)| reach),
+            right: right.map_or(inner_right, |(reach, _)| -reach),
+            next: pick(
+                left.map(|(_, end)| end),
+                right.map(|(_, end)| end),
+                f32::min,
+            ),
+        }
+    }
+
     fn room(&self) -> Room {
         Room {
             left: self.left,

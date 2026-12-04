@@ -9,6 +9,8 @@
 //! float therefore touches the open bands it covers and removes them, and
 //! the total work over a render is linear in the number of floats.
 
+use std::collections::VecDeque;
+
 /// A stretch `[top, bottom)` of the context over which the side's floats
 /// reach `reach`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,9 +89,8 @@ impl Side {
     }
 
     /// How far the side's floats reach over `top..end` (at `top` alone
-    /// when `end <= top`), and below which bands that is, or that reaches
-    /// past `blocking`, ends: `None` where no float is.
-    pub fn over(&self, top: f32, end: f32, blocking: f32) -> Option<Reach> {
+    /// when `end <= top`): `None` where no float is.
+    pub fn over(&self, top: f32, end: f32) -> Option<f32> {
         let starts_in = |band: &Band| band.top < end || band.top <= top;
         let from = self.settled.partition_point(|band| band.bottom <= top);
         let settled = self
@@ -103,47 +104,87 @@ impl Side {
         let open = self.open.get(..below).unwrap_or(&[]);
         let first = open.partition_point(|band| !starts_in(band));
         let open = open.get(first..).unwrap_or(&[]).iter();
-        settled
-            .chain(open)
-            .fold(None, |known: Option<Reach>, band| {
-                let blocked = (band.reach > blocking).then_some(band.bottom);
-                let Some(known) = known else {
-                    return Some(Reach {
-                        reach: band.reach,
-                        past_reach: band.bottom,
-                        past_blocking: blocked,
-                    });
-                };
-                let past_reach = if band.reach > known.reach {
-                    band.bottom
-                } else if band.reach == known.reach {
-                    known.past_reach.max(band.bottom)
-                } else {
-                    known.past_reach
-                };
-                Some(Reach {
-                    reach: known.reach.max(band.reach),
-                    past_reach,
-                    past_blocking: match (known.past_blocking, blocked) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (a, b) => a.or(b),
-                    },
-                })
-            })
+        settled.chain(open).map(|band| band.reach).reduce(f32::max)
+    }
+
+    /// The `index`th band from the top.
+    fn band(&self, index: usize) -> Option<Band> {
+        match index.checked_sub(self.settled.len()) {
+            None => self.settled.get(index).copied(),
+            Some(from_top) => {
+                let from_bottom = self.open.len().checked_sub(from_top + 1)?;
+                self.open.get(from_bottom).copied()
+            }
+        }
+    }
+
+    /// The index from the top of the first band that ends below `top`.
+    fn first_ending_below(&self, top: f32) -> usize {
+        let settled = self.settled.partition_point(|band| band.bottom <= top);
+        if settled < self.settled.len() {
+            return settled;
+        }
+        let ended = self.open.len() - self.open.partition_point(|band| band.bottom > top);
+        settled + ended
     }
 }
 
-/// What [`Side::over`] found over a stretch of height.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Reach {
-    /// The furthest the side's floats reach there.
-    pub reach: f32,
-    /// The lowest bottom of the bands that reach that far: the side's
-    /// room cannot grow above it.
-    pub past_reach: f32,
-    /// The lowest bottom of the bands reaching past the threshold asked
-    /// about: nothing that needs it fits above it.
-    pub past_blocking: Option<f32>,
+/// A stretch of height sliding down one side's bands, which knows how far
+/// the bands in it reach: a monotonic queue, so sliding past `n` bands is
+/// `O(n)` however tall the stretch.
+#[derive(Debug)]
+pub(super) struct Window<'a> {
+    side: &'a Side,
+    /// The next band to come into the stretch.
+    next: usize,
+    /// Bands in the stretch, top to bottom, each reaching less far than
+    /// the one before: the first reaches furthest.
+    furthest: VecDeque<Band>,
+    /// How many bands have come in: the work done so far.
+    pub entered: usize,
+}
+
+impl<'a> Window<'a> {
+    pub fn new(side: &'a Side, top: f32) -> Self {
+        Window {
+            side,
+            next: side.first_ending_below(top),
+            furthest: VecDeque::new(),
+            entered: 0,
+        }
+    }
+
+    /// Moves the stretch to `top..end` (`top` alone when `end <= top`).
+    /// Both only ever grow.
+    pub fn slide(&mut self, top: f32, end: f32) {
+        while self.furthest.front().is_some_and(|band| band.bottom <= top) {
+            self.furthest.pop_front();
+        }
+        while let Some(band) = self.side.band(self.next) {
+            if !(band.top < end || band.top <= top) {
+                break;
+            }
+            self.next += 1;
+            self.entered += 1;
+            if band.bottom <= top {
+                continue;
+            }
+            while self
+                .furthest
+                .back()
+                .is_some_and(|last| last.reach <= band.reach)
+            {
+                self.furthest.pop_back();
+            }
+            self.furthest.push_back(band);
+        }
+    }
+
+    /// How far the bands in the stretch reach, and where the furthest of
+    /// them ends: the side's room cannot grow above that.
+    pub fn furthest(&self) -> Option<(f32, f32)> {
+        self.furthest.front().map(|band| (band.reach, band.bottom))
+    }
 }
 
 #[cfg(test)]
@@ -151,7 +192,7 @@ mod tests {
     use super::*;
 
     fn reach(side: &Side, top: f32, end: f32) -> Option<f32> {
-        side.over(top, end, f32::MAX).map(|found| found.reach)
+        side.over(top, end)
     }
 
     #[test]
@@ -166,22 +207,26 @@ mod tests {
         assert_eq!(reach(&side, 40.0, 40.0), Some(50.0));
         assert_eq!(reach(&side, 0.0, 12.0), Some(80.0));
         assert_eq!(reach(&side, 100.0, 120.0), None);
-        let found = side.over(0.0, 35.0, 85.0);
-        assert_eq!(
-            found.map(|f| (f.past_reach, f.past_blocking)),
-            Some((40.0, Some(40.0)))
-        );
-        let found = side.over(0.0, 15.0, 60.0);
-        assert_eq!(
-            found.map(|f| (f.past_reach, f.past_blocking)),
-            Some((20.0, Some(20.0)))
-        );
-        let found = side.over(0.0, 5.0, 60.0);
-        assert_eq!(
-            found.map(|f| (f.past_reach, f.past_blocking)),
-            Some((10.0, None))
-        );
         assert_eq!(side.lowest(), Some(100.0));
+    }
+
+    #[test]
+    fn a_window_tracks_the_furthest_band_in_it() {
+        let mut side = Side::default();
+        side.add(0.0, 100.0, 50.0);
+        side.add(10.0, 30.0, 80.0);
+        side.add(20.0, 40.0, 90.0);
+        let mut window = Window::new(&side, 0.0);
+        window.slide(0.0, 15.0);
+        assert_eq!(window.furthest(), Some((80.0, 20.0)));
+        window.slide(20.0, 35.0);
+        assert_eq!(window.furthest(), Some((90.0, 40.0)));
+        window.slide(40.0, 40.0);
+        assert_eq!(window.furthest(), Some((50.0, 100.0)));
+        window.slide(100.0, 200.0);
+        assert_eq!(window.furthest(), None);
+        assert_eq!(window.entered, 4);
+        assert_eq!(Window::new(&side, 45.0).next, 3);
     }
 
     #[test]

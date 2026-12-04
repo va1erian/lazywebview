@@ -263,6 +263,8 @@ fn a_hundred_thousand_floats_stay_linear() {
         floats.fit(0.0, tall, room(0.0, 100.0)),
         (COUNT as f32, room(0.0, 100.0))
     );
+    let (_, _, work) = floats.first_fit(0.0, COUNT as f32, 50.0, room(0.0, 100.0));
+    assert!(work <= 2 * COUNT + 2, "{work}");
     // Empty floats all at one top.
     let mut floats = FloatContext::new(100.0);
     for _ in 0..COUNT {
@@ -270,4 +272,25 @@ fn a_hundred_thousand_floats_stay_linear() {
         floats.place(Float::Right, size(0.0, 0.0), 0.0);
     }
     assert_eq!(floats.room(5.0, 10.0), room(0.0, 100.0));
+}
+
+/// A staircase that never blocks a box on its own: each step past the
+/// widest float only uncovers the next, so a walk that looked at every
+/// float under the box at each step would be quadratic. The work is
+/// counted, not timed.
+#[test]
+fn a_tall_box_walks_a_staircase_of_floats_in_linear_work() {
+    const COUNT: usize = crate::limits::MAX_NODES;
+    let mut floats = FloatContext::new(1000.0);
+    floats.place(Float::Right, size(500.0, 1e6), 0.0);
+    for i in 0..COUNT {
+        let width = (400.0 - 0.004 * i as f32).max(0.0);
+        floats.place(Float::Left, size(width, 1.0), i as f32);
+    }
+    let within = room(0.0, 1000.0);
+    let (top, found, work) = floats.first_fit(0.0, COUNT as f32, 201.0, within);
+    // The first float narrow enough leaves 201 px: 400 - 0.004 i <= 299.
+    assert!((25_240.0..=25_260.0).contains(&top), "{top}");
+    assert!(found.width >= 201.0);
+    assert!(work <= 2 * COUNT + 2, "{work}");
 }
