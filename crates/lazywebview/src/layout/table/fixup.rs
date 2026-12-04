@@ -6,28 +6,28 @@
 //! wraps inline runs in anonymous blocks, so the anonymous cells made here
 //! get theirs too.
 //!
-//! The fix-up cannot see the DOM, so it cannot tell white space from text:
-//! a white-space-only text box between two cells is wrapped in an anonymous
-//! cell like any other stray content (and text between two table parts
-//! outside a table joins their anonymous table), and the grid builder drops
-//! anonymous parts that hold only white space (`grid.rs`). Chrome never
-//! boxes such text in the first place (`Text::TextLayoutObjectIsNeeded`);
-//! the price is that real text between two orphan cells becomes a cell of
-//! their row instead of splitting them into two tables.
+//! The builder keeps white-space-only text boxes, so a white-space-only
+//! text box between two cells is wrapped in an anonymous cell like any
+//! other stray content, and the grid builder drops anonymous parts that
+//! hold only white space (`grid.rs`). Chrome never boxes such text in the
+//! first place (`Text::TextLayoutObjectIsNeeded`). Outside a table, white
+//! space between two table parts joins their anonymous table, while real
+//! text splits them into two tables (`table-orphan-cells-text-between`).
 
+use crate::dom::Document;
 use crate::layout::tree::{BoxId, BoxKind, BoxTree, LayoutBox};
-use crate::style::{Display, Styles};
+use crate::style::{Display, Styles, WhiteSpace};
 
 /// Completes the table structure of the whole tree. Iterative and linear:
 /// each box's children are fixed once, and wrappers are visited like any
 /// other box afterwards.
-pub fn fix_up(tree: &mut BoxTree, styles: &mut Styles) {
+pub fn fix_up(tree: &mut BoxTree, styles: &mut Styles, document: &Document) {
     let Some(root) = tree.root() else {
         return;
     };
     let mut pending = vec![root];
     while let Some(parent) = pending.pop() {
-        fix_children(tree, styles, parent);
+        fix_children(tree, styles, document, parent);
         pending.extend(tree.children(parent));
     }
 }
@@ -64,20 +64,15 @@ impl Wrapper {
     }
 }
 
-fn fix_children(tree: &mut BoxTree, styles: &mut Styles, parent: BoxId) {
+fn fix_children(tree: &mut BoxTree, styles: &mut Styles, document: &Document, parent: BoxId) {
     let Some(kind) = kind_of(tree, parent) else {
         return;
     };
+    let mut wrap = |fits, wrapper| wrap_runs(tree, styles, document, parent, fits, wrapper);
     match kind {
-        BoxKind::Table => wrap_runs(
-            tree,
-            styles,
-            parent,
-            is_proper_table_child,
-            Wrapper::RowGroup,
-        ),
-        BoxKind::TableRowGroup => wrap_runs(tree, styles, parent, is_row, Wrapper::Row),
-        BoxKind::TableRow => wrap_runs(tree, styles, parent, is_cell, Wrapper::Cell),
+        BoxKind::Table => wrap(is_proper_table_child, Wrapper::RowGroup),
+        BoxKind::TableRowGroup => wrap(is_row, Wrapper::Row),
+        BoxKind::TableRow => wrap(is_cell, Wrapper::Cell),
         // Their other children generate nothing (§17.2.1, rule 1); the grid
         // reads only the columns.
         BoxKind::TableColumn | BoxKind::TableColumnGroup => {}
@@ -88,7 +83,7 @@ fn fix_children(tree: &mut BoxTree, styles: &mut Styles, parent: BoxId) {
             } else {
                 Wrapper::Table
             };
-            wrap_runs(tree, styles, parent, is_not_table_part, wrapper);
+            wrap(is_not_table_part, wrapper);
         }
         BoxKind::Text | BoxKind::LineBreak | BoxKind::Replaced | BoxKind::Marker(_) => {}
     }
@@ -132,6 +127,7 @@ fn is_not_table_part(tree: &BoxTree, styles: &Styles, id: BoxId) -> bool {
 fn wrap_runs(
     tree: &mut BoxTree,
     styles: &mut Styles,
+    document: &Document,
     parent: BoxId,
     fits: fn(&BoxTree, &Styles, BoxId) -> bool,
     wrapper: Wrapper,
@@ -147,7 +143,7 @@ fn wrap_runs(
         }
         let mut last = first;
         while let Some(after) = tree.next_sibling(last) {
-            if fits(tree, styles, after) && !bridges(tree, styles, after, fits, wrapper) {
+            if fits(tree, styles, after) && !bridges(tree, styles, document, after, fits, wrapper) {
                 break;
             }
             last = after;
@@ -159,21 +155,44 @@ fn wrap_runs(
     }
 }
 
-/// Whether `text` sits between two table parts that would otherwise get a
-/// table each. White space there generates no box
-/// (§17.2.1, rule 1.3), but the fix-up cannot tell it from text, so it
-/// joins the run and the grid drops it if blank: `display: table-cell`
+/// Whether `text` is collapsible white space between two table parts that
+/// would otherwise get a table each. It generates no box (§17.2.1, rule
+/// 1.3), so it joins the run and the grid drops it: `display: table-cell`
 /// divs on separate source lines share one row, as in Chrome.
 fn bridges(
     tree: &BoxTree,
     styles: &Styles,
+    document: &Document,
     text: BoxId,
     fits: fn(&BoxTree, &Styles, BoxId) -> bool,
     wrapper: Wrapper,
 ) -> bool {
     matches!(wrapper, Wrapper::Table | Wrapper::InlineTable)
-        && kind_of(tree, text) == Some(BoxKind::Text)
+        && is_collapsible_white_space(tree, styles, document, text)
         && tree
             .next_sibling(text)
             .is_some_and(|next| !fits(tree, styles, next))
+}
+
+fn is_collapsible_white_space(
+    tree: &BoxTree,
+    styles: &Styles,
+    document: &Document,
+    id: BoxId,
+) -> bool {
+    let Some(text) = tree.get(id).filter(|b| b.kind == BoxKind::Text) else {
+        return false;
+    };
+    let collapses = matches!(
+        styles.get(text.style).inherited.white_space,
+        WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine
+    );
+    let blank = text
+        .node
+        .and_then(|node| document.text(node))
+        .is_some_and(|data| {
+            data.chars()
+                .all(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
+        });
+    collapses && blank
 }

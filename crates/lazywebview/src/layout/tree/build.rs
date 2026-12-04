@@ -52,7 +52,7 @@ pub fn build(document: &Document, styles: &mut Styles) -> BoxTree {
         builder.walk(html, styles);
     }
     let mut tree = builder.tree;
-    crate::layout::table::fix_up(&mut tree, styles);
+    crate::layout::table::fix_up(&mut tree, styles, document);
     anonymous::wrap_inline_runs(&mut tree, styles);
     tree.truncate_depth(MAX_BOX_DEPTH);
     tree
