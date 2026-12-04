@@ -120,6 +120,7 @@ impl<'a> Resolver<'a> {
         let ua_sheets = ua::sheets();
         let mut ua = RuleIndex::new(false);
         ua.add(&ua_sheets.standards, media);
+        ua.add(&ua_sheets.quirky_margins, media);
         if mode.quirks {
             ua.add(&ua_sheets.quirks, media);
         }

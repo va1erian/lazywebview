@@ -166,6 +166,10 @@ pub struct ComputedStyle {
     pub max_width: MaxSize,
     pub max_height: MaxSize,
     pub margin: Edges<LengthAuto>,
+    /// Quirks mode only: the top and bottom margins are Chrome's quirky UA
+    /// margins (`1__qem`), which layout drops at the top and bottom of the
+    /// body and of table cells.
+    pub margin_quirk: [bool; 2],
     pub padding: Edges<LengthPercentage>,
     /// px; 0 when the side's style is `none` or `hidden`, as computed.
     pub border_width: Edges<f32>,
@@ -253,6 +257,7 @@ impl ComputedStyle {
         max_width: MaxSize::None,
         max_height: MaxSize::None,
         margin: edges(LengthAuto::Length(LengthPercentage::ZERO)),
+        margin_quirk: [false; 2],
         padding: edges(LengthPercentage::ZERO),
         border_width: edges(0.0),
         border_style: edges(LineStyle::None),

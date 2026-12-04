@@ -12,7 +12,7 @@ use super::font::{self, Families, SizeContext};
 use super::keywords::*;
 use super::values::{Backgrounds, computed_value, resolve, side_mut, side_of};
 use super::winners::{Specified, Winners};
-use super::{ComputedStyle, Styles, convert, inherit};
+use super::{ComputedStyle, Styles, convert, inherit, ua};
 
 use PropertyId as P;
 
@@ -119,6 +119,11 @@ pub fn compute(
     for (side, property) in BORDER_WIDTHS.into_iter().enumerate() {
         let width = border_width(winners.get(property), side, &style, context);
         *side_mut(&mut style.border_width, side) = width;
+    }
+    if context.size.quirks {
+        style.margin_quirk = [P::MarginTop, P::MarginBottom].map(|property| {
+            matches!(winners.get(property), Specified::Value(_, source) if ua::is_quirky_margin(source))
+        });
     }
     adjust(&mut style, context);
     style

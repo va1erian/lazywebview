@@ -2,10 +2,11 @@
 //! elements and properties the engine draws, and its `quirks.css`, which
 //! applies in quirks mode only (not limited quirks).
 //!
-//! Chrome's quirky margins (`1__qem`) are plain `em` here: they differ only
-//! in margin collapsing, which is layout's business. Form controls get the
-//! sizes and borders Chrome gives them on Windows. Both sheets are parsed
-//! once per process.
+//! Chrome's quirky margins (`1__qem`) are `em` in a sheet of their own,
+//! [`UaSheets::quirky_margins`], so the cascade can tell a margin that came
+//! from one: in quirks mode layout drops it at the edges of the body and of
+//! table cells. Form controls get the sizes and borders Chrome gives them
+//! on Windows. The sheets are parsed once per process.
 
 use std::sync::OnceLock;
 
@@ -15,9 +16,10 @@ const STANDARDS: &str = r#"
 html, body, div, article, aside, footer, header, hgroup, main, nav, search, section,
 address, figcaption, dt, details, summary, frameset, frame { display: block }
 body { margin: 8px }
-p { display: block; margin-block: 1em; margin-inline: 0 }
+p { display: block; margin-inline: 0 }
 marquee { display: inline-block }
-blockquote, figure { display: block; margin-block: 1em; margin-inline: 40px }
+blockquote, figure { display: block; margin-inline: 40px }
+figure { margin-block: 1em }
 center { display: block; text-align: -webkit-center }
 hr {
   display: block; overflow: hidden; margin-block: 0.5em; margin-inline: auto;
@@ -28,12 +30,12 @@ audio { width: 300px; height: 54px }
 video { object-fit: contain }
 video, canvas, img { overflow: clip }
 iframe, embed, object { overflow: clip !important }
-h1 { display: block; font-size: 2em; margin-block: 0.67em; margin-inline: 0; font-weight: bold }
-h2 { display: block; font-size: 1.5em; margin-block: 0.83em; margin-inline: 0; font-weight: bold }
-h3 { display: block; font-size: 1.17em; margin-block: 1em; margin-inline: 0; font-weight: bold }
-h4 { display: block; margin-block: 1.33em; margin-inline: 0; font-weight: bold }
-h5 { display: block; font-size: .83em; margin-block: 1.67em; margin-inline: 0; font-weight: bold }
-h6 { display: block; font-size: .67em; margin-block: 2.33em; margin-inline: 0; font-weight: bold }
+h1 { display: block; font-size: 2em; margin-inline: 0; font-weight: bold }
+h2 { display: block; font-size: 1.5em; margin-inline: 0; font-weight: bold }
+h3 { display: block; font-size: 1.17em; margin-inline: 0; font-weight: bold }
+h4 { display: block; margin-inline: 0; font-weight: bold }
+h5 { display: block; font-size: .83em; margin-inline: 0; font-weight: bold }
+h6 { display: block; font-size: .67em; margin-inline: 0; font-weight: bold }
 table {
   display: table; box-sizing: border-box; border-spacing: 2px; border-collapse: separate;
   text-indent: initial
@@ -50,15 +52,15 @@ td:not(table td), th:not(table th) { padding: 1px }
 th { font-weight: bold; text-align: -internal-center }
 caption { display: table-caption; text-align: -webkit-center }
 ul, menu, dir {
-  display: block; list-style-type: disc; margin-block: 1em; padding-inline-start: 40px
+  display: block; list-style-type: disc; padding-inline-start: 40px
 }
-ol { display: block; list-style-type: decimal; margin-block: 1em; padding-inline-start: 40px }
+ol { display: block; list-style-type: decimal; padding-inline-start: 40px }
 li { display: list-item; text-align: match-parent }
 :is(dir, dl, menu, ol, ul) :is(dir, dl, menu, ol, ul) { margin-block: 0 }
 :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: circle }
 :is(dir, menu, ol, ul) :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: square }
 dd { display: block; margin-inline-start: 40px }
-dl { display: block; margin-block: 1em }
+dl { display: block }
 form { display: block; margin-top: 0 }
 :-webkit-any(table, thead, tbody, tfoot, tr) > form { display: none !important }
 fieldset {
@@ -101,7 +103,7 @@ strong, b { font-weight: bolder }
 i, cite, em, var, address, dfn { font-style: italic }
 tt, code, kbd, samp { font-family: monospace }
 pre, xmp, plaintext, listing {
-  display: block; font-family: monospace; white-space: pre; margin-block: 1em; margin-inline: 0
+  display: block; font-family: monospace; white-space: pre; margin-inline: 0
 }
 mark { background-color: Mark; color: MarkText }
 big { font-size: larger }
@@ -122,6 +124,17 @@ dialog {
 slot { display: contents }
 "#;
 
+/// Chrome's `__qem` margins, added after [`STANDARDS`], so with the same
+/// specificity they still win over its rules.
+const QUIRKY_MARGINS: &str = r#"
+p, blockquote, ul, menu, dir, ol, dl, h3, pre, xmp, plaintext, listing { margin-block: 1em }
+h1 { margin-block: 0.67em }
+h2 { margin-block: 0.83em }
+h4 { margin-block: 1.33em }
+h5 { margin-block: 1.67em }
+h6 { margin-block: 2.33em }
+"#;
+
 const QUIRKS: &str = r#"
 img[align="left" i] { margin-right: 3px }
 img[align="right" i] { margin-left: 3px }
@@ -139,6 +152,7 @@ li dir, li menu, li ol, li ul { list-style-position: outside }
 /// The parsed sheets.
 pub struct UaSheets {
     pub standards: Stylesheet,
+    pub quirky_margins: Stylesheet,
     pub quirks: Stylesheet,
 }
 
@@ -152,14 +166,42 @@ pub fn sheets() -> &'static UaSheets {
         };
         UaSheets {
             standards: parse_stylesheet_in(STANDARDS, mode),
+            quirky_margins: parse_stylesheet_in(QUIRKY_MARGINS, mode),
             quirks: parse_stylesheet_in(QUIRKS, mode),
         }
     })
 }
 
+/// Whether a declaration whose ranges index `source` is one of Chrome's
+/// quirky margins.
+pub fn is_quirky_margin(source: &str) -> bool {
+    std::ptr::eq(source, &*sheets().quirky_margins.source)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::test_dom::TestDom;
+
+    #[test]
+    fn quirky_margins_are_flagged_in_quirks_mode_only() {
+        for quirks in [false, true] {
+            let mut dom = TestDom::new();
+            if quirks {
+                dom = dom.quirks();
+            }
+            dom.sheet(".flat { margin-top: 0 }");
+            let body = dom.body;
+            let p = dom.add(body, "p", &[]);
+            let flat = dom.add(body, "h1", &[("class", "flat")]);
+            let figure = dom.add(body, "figure", &[]);
+            let styles = dom.cascade(800.0);
+            let flag = |node| crate::style::test_dom::style_of(&styles, node).margin_quirk;
+            assert_eq!(flag(p), [quirks; 2]);
+            assert_eq!(flag(flat), [false, quirks]);
+            assert_eq!(flag(figure), [false; 2]);
+        }
+    }
 
     /// Every rule, selector and declaration of the UA sheets parses: a typo
     /// would otherwise drop it silently.
@@ -170,7 +212,12 @@ mod tests {
             ..ParseMode::STANDARDS
         };
         let sheets = sheets();
-        for (sheet, css) in [(&sheets.standards, STANDARDS), (&sheets.quirks, QUIRKS)] {
+        let all = [
+            (&sheets.standards, STANDARDS),
+            (&sheets.quirky_margins, QUIRKY_MARGINS),
+            (&sheets.quirks, QUIRKS),
+        ];
+        for (sheet, css) in all {
             let rules: Vec<(&str, &str)> = css
                 .split('}')
                 .filter_map(|rule| rule.split_once('{'))
