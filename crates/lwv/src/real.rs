@@ -28,7 +28,11 @@ pub fn render(html: String, args: &Args) -> Result<Page, String> {
         .join()
         .map_err(|_| "the render thread panicked".to_owned())?;
     if let Some(path) = &args.png {
-        render_to_png(Arc::new(page.list.clone()), &host, args.width, path)?;
+        // The picture needs a desktop that draws (a CI session has none); the
+        // layout dump does not, so a failed picture costs only the pixel layer.
+        if let Err(error) = render_to_png(Arc::new(page.list.clone()), &host, args.width, path) {
+            eprintln!("lwv: no picture: {error}");
+        }
     }
     Ok(page)
 }
