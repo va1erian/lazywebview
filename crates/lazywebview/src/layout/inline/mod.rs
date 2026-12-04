@@ -25,6 +25,7 @@
 
 mod bidi;
 pub mod breaks;
+mod ellipsis;
 mod emit;
 mod intrinsic;
 mod items;
@@ -36,6 +37,7 @@ mod resolve;
 mod tests;
 mod wrap;
 
+use self::ellipsis::Ellipsis;
 use self::items::{Items, face_of, line_height};
 use self::line_box::Vertical;
 use self::pieces::{Measure, Piece, PieceKind};
@@ -45,7 +47,7 @@ use self::wrap::{Breaker, Kind, Placed};
 use super::context::{Baselines, IntrinsicWidths, LayoutContext};
 use super::float::FloatContext;
 use super::fragment::{BoxEdges, Child};
-use super::tree::BoxId;
+use super::tree::{BoxId, BoxKind};
 use crate::dom::QuirksMode;
 use crate::geom::Point;
 use crate::limits::{FRAGMENTS_PER_PIECE, clamp_px};
@@ -119,7 +121,8 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, container: BoxId) -> Intrins
 /// `width`, as when the lines are laid out.
 pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId, width: f32) -> bool {
     let prepared = take(cx, container);
-    let found = prepared.items.make_a_line(cx.styles, width);
+    let full_quirks = cx.document.quirks_mode == QuirksMode::Quirks;
+    let found = prepared.items.make_a_line(cx.styles, width, full_quirks);
     put_back(cx, prepared, container);
     found
 }
@@ -178,6 +181,7 @@ fn lay_out(
         root_face,
         quirks: cx.document.quirks_mode != QuirksMode::NoQuirks,
     };
+    let full_quirks = cx.document.quirks_mode == QuirksMode::Quirks;
     let emit_parts = emit::Parts {
         prepared,
         styles,
@@ -203,6 +207,7 @@ fn lay_out(
     let mut vertical = Vertical::default();
     let mut kids = Vec::new();
     let rtl = style.inherited.direction == Direction::Rtl;
+    let ellipsis = Ellipsis::of(cx, clip_style(cx, container, style), root_face).filter(|_| !rtl);
     let mut reorder = bidi::Reorder::default();
     let bidi_parts = bidi::Parts {
         items: &prepared.items,
@@ -251,7 +256,7 @@ fn lay_out(
                 continue;
             }
         }
-        let empty = is_empty(&placed, &resolved.edges);
+        let empty = is_empty(&placed, &resolved.edges, full_quirks);
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
         placement.flat = breaker.is_flat();
@@ -261,6 +266,9 @@ fn lay_out(
             reorder.line(&bidi_parts, &mut placed);
         }
         vertical.compute(&vertical_parts, &placed, empty);
+        let ellipsis_top = clamp_px(vertical.baseline - root_face.ascent);
+        placement.cut =
+            ellipsis.and_then(|e| e.cut(line.width, width, placement.start, ellipsis_top));
         spent = spent.saturating_add(placed.len());
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
@@ -288,6 +296,33 @@ fn lay_out(
     )
 }
 
+/// The style whose `overflow` and `text-overflow` cut the container's
+/// lines: its own, or an anonymous block wrapper's block container's.
+fn clip_style<'a>(
+    cx: &LayoutContext<'a>,
+    container: BoxId,
+    style: &'a ComputedStyle,
+) -> &'a ComputedStyle {
+    let wrapper = cx
+        .boxes
+        .get(container)
+        .is_some_and(|b| b.node.is_none() && b.kind == BoxKind::Block);
+    let parent = cx
+        .boxes
+        .parent(container)
+        .and_then(|p| cx.boxes.get(p))
+        .filter(|p| {
+            matches!(
+                p.kind,
+                BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
+            )
+        });
+    match parent.filter(|_| wrapper) {
+        Some(parent) => cx.styles.get(parent.style),
+        None => style,
+    }
+}
+
 /// `text-indent`, for the container's first formatted line: an anonymous
 /// block's only when it is its parent's first child (CSS Text 3 §8.1).
 fn first_line_indent(
@@ -310,13 +345,14 @@ fn first_line_indent(
 }
 
 /// Whether a line holds nothing that makes a line box: no text, atomic
-/// inline, break, or inline box with edges (CSS 2.1 §9.4.2).
-fn is_empty(placed: &[Placed], edges: &[BoxEdges]) -> bool {
+/// inline, break, or inline box with edges (CSS 2.1 §9.4.2). In quirks
+/// mode margins do not count (`inline-empty-margins-quirks`).
+fn is_empty(placed: &[Placed], edges: &[BoxEdges], quirks: bool) -> bool {
     placed.iter().all(|piece| match &piece.kind {
         Kind::Text(text) => text.is_empty(),
         Kind::Open { .. } | Kind::Close { .. } => {
             let edges = edges.get(piece.item as usize).copied().unwrap_or_default();
-            piece.width == 0.0
+            (quirks || piece.width == 0.0)
                 && edges.border.left == 0.0
                 && edges.border.right == 0.0
                 && edges.padding.left == 0.0
@@ -351,6 +387,7 @@ fn align(
         justify: 0.0,
         forced: line.forced,
         flat: false,
+        cut: None,
     };
     // Content that overflows starts at the start edge (CSS Text 3 §7.1).
     if free <= 0.0 {

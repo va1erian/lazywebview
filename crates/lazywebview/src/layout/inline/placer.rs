@@ -78,7 +78,7 @@ impl Placer<'_, '_> {
         let Some(laid) = self.atoms.get(item as usize).copied().flatten() else {
             return;
         };
-        let side = self.styles.get(item_ref.style).float;
+        let style = self.styles.get(item_ref.style);
         let size = Size {
             width: clamp_px(laid.size.width + laid.margin.left + laid.margin.right).max(0.0),
             height: clamp_px(laid.size.height + laid.margin.top + laid.margin.bottom).max(0.0),
@@ -86,7 +86,8 @@ impl Placer<'_, '_> {
         if self.hold {
             self.floats.hold(Held {
                 fragment: laid.fragment,
-                side,
+                side: style.float,
+                clear: style.clear,
                 size,
                 margin: Point {
                     x: laid.margin.left,
@@ -96,8 +97,12 @@ impl Placer<'_, '_> {
             });
             return;
         }
-        let top = clamp_px(self.origin.y + self.top);
-        let at = self.floats.place_within(side, size, top, self.within());
+        let top = self
+            .floats
+            .clear(style.clear, clamp_px(self.origin.y + self.top));
+        let at = self
+            .floats
+            .place_within(style.float, size, top, self.within());
         self.out.push(Child {
             offset: Point {
                 x: clamp_px(at.x - self.origin.x + laid.margin.left),

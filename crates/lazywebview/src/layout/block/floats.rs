@@ -94,6 +94,7 @@ pub(super) fn float(
     let float = Held {
         fragment: laid.fragment,
         side: style.float,
+        clear: style.clear,
         size,
         margin: Point {
             x: laid.margin.left,
@@ -105,10 +106,8 @@ pub(super) fn float(
     if !cursor.is_open() {
         let corner = container.corner(cursor.content_top());
         // Nothing else is held once the top is resolved, so this places
-        // only this float: below the floats it clears (§9.5.1 rule 10). A
-        // held one ignores its `clear`.
-        let top = floats.clear(style.clear, cursor.position());
-        release(floats, top, corner, kids);
+        // only this float.
+        release(floats, cursor.position(), corner, kids);
     }
 }
 

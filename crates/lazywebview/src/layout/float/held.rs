@@ -9,13 +9,14 @@ use super::{FloatContext, Room};
 use crate::geom::{Point, Size};
 use crate::layout::fragment::FragmentId;
 use crate::limits::clamp_px;
-use crate::style::Float;
+use crate::style::{Clear, Float};
 
 /// A float laid out but not placed yet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Held {
     pub fragment: FragmentId,
     pub side: Float,
+    pub clear: Clear,
     /// Its margin box.
     pub size: Size,
     /// Its left and top margins: from the margin box to the border box.
@@ -30,11 +31,13 @@ impl FloatContext {
         self.held.push(float);
     }
 
-    /// Places the held floats, in document order, at `top` or below, and
-    /// hands each one's fragment and border-box top-left to `link`.
+    /// Places the held floats, in document order, at `top` or below (and
+    /// below the floats each one clears, §9.5.1 rule 10), and hands each
+    /// one's fragment and border-box top-left to `link`.
     pub fn release(&mut self, top: f32, mut link: impl FnMut(FragmentId, Point)) {
         let held = std::mem::take(&mut self.held);
         for float in &held {
+            let top = self.clear(float.clear, top);
             let at = self.place_within(float.side, float.size, top, float.within);
             let corner = Point {
                 x: clamp_px(at.x + float.margin.x),
@@ -63,6 +66,7 @@ mod tests {
         let float = |fragment, side| Held {
             fragment: FragmentId(fragment),
             side,
+            clear: Clear::None,
             size: Size {
                 width: 40.0,
                 height: 10.0,
