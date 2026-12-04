@@ -215,7 +215,10 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space, forced: Optio
         width: frame.width,
         height,
     };
-    containing::resolve(cx, id, &frame, size, &mut kids, 0);
+    // A cell's final size is its row's: its table places its boxes.
+    if !cell {
+        containing::resolve(cx, id, &frame, size, &mut kids, 0);
+    }
     let kind = FragmentKind::Box {
         layout_box: id,
         edges: frame.edges(),
@@ -258,12 +261,21 @@ fn is_cell_in_row(cx: &LayoutContext<'_>, id: BoxId) -> bool {
         && cx.boxes.parent(id).and_then(kind) == Some(BoxKind::TableRow)
 }
 
+/// Whether `id`'s parent is a table cell.
+fn is_cell_child(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+    cx.boxes
+        .parent(id)
+        .and_then(|parent| cx.boxes.get(parent))
+        .is_some_and(|b| b.kind == BoxKind::TableCell)
+}
+
 /// What percentage heights of `id`'s children resolve against: its
 /// content height if its height is definite (or it fills the viewport,
-/// `fill`), else in quirks mode its own containing height, else nothing.
-/// An anonymous block, or the wrapper standing for an inline around
-/// blocks, passes its own through: Chrome skips anonymous wrappers when it
-/// looks for the block a percentage is of.
+/// `fill`), else in quirks mode its own containing height unless it is a
+/// table cell's child (Blink's `IsTableCellChild`: `table-cell-percent-content-quirks`),
+/// else nothing. An anonymous block, or the wrapper standing for an inline
+/// around blocks, passes its own through: Chrome skips anonymous wrappers
+/// when it looks for the block a percentage is of.
 fn children_containing_height(
     cx: &LayoutContext<'_>,
     id: BoxId,
@@ -279,7 +291,9 @@ fn children_containing_height(
     let own = sizing::definite_height(style, containing_height, extras).or(fill);
     match own {
         Some(height) => Some(clamp_px(height - extras).max(0.0)),
-        None if cx.document.quirks_mode == QuirksMode::Quirks => containing_height,
+        None if cx.document.quirks_mode == QuirksMode::Quirks && !is_cell_child(cx, id) => {
+            containing_height
+        }
         None => None,
     }
 }
