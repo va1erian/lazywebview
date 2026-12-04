@@ -82,7 +82,7 @@ impl OpenLine {
             let space = clamp_px(host.text_width(*font, *font_size, " ")).max(0.0)
                 + clamp_px(inherited.letter_spacing)
                 + clamp_px(inherited.word_spacing);
-            let spaces_width = |bytes: usize| (space * bytes as f32).clamp(0.0, rect.width);
+            let spaces_width = |bytes: usize| (space * bytes as f32).min(rect.width).max(0.0);
 
             let leading = string.len() - string.trim_start_matches(' ').len();
             let trailing = string.len() - string.trim_end_matches(' ').len();
