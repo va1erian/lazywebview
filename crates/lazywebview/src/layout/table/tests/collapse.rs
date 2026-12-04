@@ -33,14 +33,20 @@ fn collapsed_borders_split_between_neighbours() {
     let f = page.cell(second_tr, &[], cell().border(1.0), words("f"));
     let r = page.render(&[(t, 8.0), (second, 77.0)]);
     assert_box(&r, t, [8.0, 8.0, 69.0, 69.0]);
-    let border = r.edges.get(&t).map(|e| e.border);
-    let halves = Edges {
-        top: 2.5,
-        right: 2.5,
-        bottom: 1.5,
-        left: 1.5,
+    // What each box paints: half of every edge it won (the table's 3 px
+    // beats a's 1 px but loses to b's 5 px), 0 where a neighbour won.
+    let painted = |node| r.edges.get(&node).map(|e| e.border);
+    let sides = |top, right, bottom, left| {
+        Some(Edges {
+            top,
+            right,
+            bottom,
+            left,
+        })
     };
-    assert_eq!(border, Some(halves));
+    assert_eq!(painted(t), sides(1.5, 1.5, 1.5, 1.5));
+    assert_eq!(painted(a), sides(0.0, 0.0, 0.5, 0.0));
+    assert_eq!(painted(b), sides(2.5, 2.5, 2.5, 2.5));
     assert_box(&r, tbody, [9.5, 10.5, 65.0, 65.0]);
     assert_box(&r, tr1, [9.5, 10.5, 65.0, 33.0]);
     assert_box(&r, a, [9.5, 10.5, 32.0, 33.0]);

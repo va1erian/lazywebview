@@ -9,7 +9,7 @@ use super::Prepared;
 use super::cell::LaidCell;
 use super::grid::Cell;
 use super::rows::{Row, content_offset};
-use crate::geom::{Point, Size};
+use crate::geom::{Edges, Point, Size};
 use crate::layout::context::{Baselines, Laid, LayoutContext};
 use crate::layout::fragment::{BoxEdges, Child, FragmentId, FragmentKind};
 use crate::layout::tree::BoxId;
@@ -159,14 +159,20 @@ fn row_fragments(
     p: &Placement<'_>,
     cells: &[LaidCell],
 ) -> Vec<FragmentId> {
-    let mut placed = table.grid.cells.iter().zip(cells).peekable();
+    let mut placed = table
+        .grid
+        .cells
+        .iter()
+        .zip(cells.iter().zip(&table.painted_cells))
+        .peekable();
     let mut row_kids = Vec::new();
     let mut content = Vec::new();
     let mut fragments = Vec::with_capacity(table.grid.rows.len());
     for (index, &row) in table.grid.rows.iter().enumerate() {
         row_kids.clear();
         while let Some((cell, laid)) = placed.next_if(|(cell, _)| cell.row == index) {
-            row_kids.push(cell_fragment(cx, cell, laid, p, &mut content));
+            let (laid, &painted) = laid;
+            row_kids.push(cell_fragment(cx, cell, laid, painted, p, &mut content));
         }
         let size = Size {
             width: p.row_width,
@@ -183,6 +189,7 @@ fn cell_fragment(
     cx: &mut LayoutContext<'_>,
     cell: &Cell,
     laid: &LaidCell,
+    painted: Edges<f32>,
     p: &Placement<'_>,
     content: &mut Vec<Child>,
 ) -> Child {
@@ -195,7 +202,7 @@ fn cell_fragment(
         Some(FragmentKind::Box { edges, .. }) => *edges,
         _ => BoxEdges::default(),
     };
-    edges.border = laid.border;
+    edges.border = painted;
     content.clear();
     content.extend(cx.fragments.kids(original).iter().map(|kid| Child {
         offset: Point {

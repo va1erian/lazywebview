@@ -18,10 +18,14 @@ use crate::layout::tree::{BoxId, BoxKind, BoxTree};
 use crate::style::{ComputedStyle, LineStyle, Styles};
 
 /// The `used` borders: one per cell (parallel to [`Grid::cells`]) and the
-/// table's.
+/// table's; and the part of them each one paints (paint draws a box's
+/// border from its fragment): its half of every edge it won, 0 where a
+/// neighbour won.
 pub struct Collapsed {
     pub cells: Vec<Edges<f32>>,
     pub table: Edges<f32>,
+    pub painted_cells: Vec<Edges<f32>>,
+    pub painted_table: Edges<f32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -32,15 +36,71 @@ enum Side {
     Left,
 }
 
-/// The candidates for one edge, folded as they come.
-#[derive(Default, Clone, Copy)]
+/// Who an edge's winning border belongs to.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Owner {
+    #[default]
+    Nobody,
+    Cell(u32),
+    Table,
+    /// A row, row group, column or column group: paint draws none of them
+    /// yet, so their winning borders are not drawn.
+    Part,
+}
+
+/// Which kind of box a candidate border comes from, weakest first: on a
+/// tie of width and style the stronger kind wins (§17.6.2.1, rule 4).
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Origin {
+    Table,
+    ColumnGroup,
+    Column,
+    RowGroup,
+    Row,
+    Cell,
+}
+
+/// The candidates for one edge, folded as they come: the winner so far.
+#[derive(Clone, Copy)]
 struct Edge {
     width: f32,
+    rank: u8,
+    origin: Origin,
+    owner: Owner,
     hidden: bool,
 }
 
+impl Default for Edge {
+    fn default() -> Self {
+        Edge {
+            width: 0.0,
+            rank: 0,
+            origin: Origin::Table,
+            owner: Owner::Nobody,
+            hidden: false,
+        }
+    }
+}
+
+/// How strongly a style wins a tie of widths (§17.6.2.1, rule 3).
+fn rank(line: LineStyle) -> u8 {
+    match line {
+        LineStyle::None | LineStyle::Hidden => 0,
+        LineStyle::Inset => 1,
+        LineStyle::Groove => 2,
+        LineStyle::Outset => 3,
+        LineStyle::Ridge => 4,
+        LineStyle::Dotted => 5,
+        LineStyle::Dashed => 6,
+        LineStyle::Solid => 7,
+        LineStyle::Double => 8,
+    }
+}
+
 impl Edge {
-    fn add(&mut self, style: Option<&ComputedStyle>, side: Side) {
+    /// Folds in `style`'s border on `side`. Candidates of the same kind
+    /// come left or top first, which wins a full tie (rule 4).
+    fn add(&mut self, style: Option<&ComputedStyle>, side: Side, origin: Origin, owner: Owner) {
         let Some(style) = style else {
             return;
         };
@@ -51,11 +111,29 @@ impl Edge {
             Side::Left => (style.border_width.left, style.border_style.left),
         };
         self.hidden |= line == LineStyle::Hidden;
-        self.width = self.width.max(width);
+        let candidate = (width, rank(line), origin);
+        if width > 0.0 && candidate > (self.width, self.rank, self.origin) {
+            *self = Edge {
+                width,
+                rank: rank(line),
+                origin,
+                owner,
+                hidden: self.hidden,
+            };
+        }
     }
 
     fn width(self) -> f32 {
         if self.hidden { 0.0 } else { self.width }
+    }
+
+    /// Half the edge, if `owner` paints it.
+    fn painted_by(self, owner: Owner) -> f32 {
+        if self.owner == owner {
+            self.width() / 2.0
+        } else {
+            0.0
+        }
     }
 }
 
@@ -164,9 +242,15 @@ impl<'a> Parts<'a> {
         self.cells.get(index? as usize).copied()
     }
 
+    /// Folds in cell `index`'s border on `side`.
+    fn add_cell(&self, edge: &mut Edge, index: Option<u32>, side: Side) {
+        let owner = index.map_or(Owner::Nobody, Owner::Cell);
+        edge.add(self.cell(index), side, Origin::Cell, owner);
+    }
+
     /// The edge left of `column` (`column == columns` is the right edge)
     /// in `row`, or `None` inside a spanning cell.
-    fn vertical(&self, row: usize, column: usize) -> Option<f32> {
+    fn vertical(&self, row: usize, column: usize) -> Option<Edge> {
         let count = self.columns.len();
         let left = column.checked_sub(1).and_then(|c| self.slot(row, c));
         let right = (column < count).then(|| self.slot(row, column)).flatten();
@@ -174,15 +258,19 @@ impl<'a> Parts<'a> {
             return None;
         }
         let mut edge = Edge::default();
-        edge.add(self.cell(left), Side::Right);
-        edge.add(self.cell(right), Side::Left);
+        self.add_cell(&mut edge, left, Side::Right);
+        self.add_cell(&mut edge, right, Side::Left);
+        let part =
+            |edge: &mut Edge, style, side, origin| edge.add(style, side, origin, Owner::Part);
         if let Some(parts) = column.checked_sub(1).and_then(|c| self.columns.get(c)) {
-            edge.add(parts.col, Side::Right);
-            edge.add(parts.group.filter(|g| g.last).map(|g| g.group), Side::Right);
+            part(&mut edge, parts.col, Side::Right, Origin::Column);
+            let group = parts.group.filter(|g| g.last).map(|g| g.group);
+            part(&mut edge, group, Side::Right, Origin::ColumnGroup);
         }
         if let Some(parts) = self.columns.get(column) {
-            edge.add(parts.col, Side::Left);
-            edge.add(parts.group.filter(|g| g.first).map(|g| g.group), Side::Left);
+            part(&mut edge, parts.col, Side::Left, Origin::Column);
+            let group = parts.group.filter(|g| g.first).map(|g| g.group);
+            part(&mut edge, group, Side::Left, Origin::ColumnGroup);
         }
         let side = match (column == 0, column == count) {
             (true, _) => Some(Side::Left),
@@ -190,16 +278,17 @@ impl<'a> Parts<'a> {
             _ => None,
         };
         if let Some(side) = side {
-            edge.add(Some(self.table), side);
-            edge.add(self.rows.get(row).copied(), side);
-            edge.add(self.groups.get(row).map(|g| g.group), side);
+            edge.add(Some(self.table), side, Origin::Table, Owner::Table);
+            part(&mut edge, self.rows.get(row).copied(), side, Origin::Row);
+            let group = self.groups.get(row).map(|g| g.group);
+            part(&mut edge, group, side, Origin::RowGroup);
         }
-        Some(edge.width())
+        Some(edge)
     }
 
     /// The edge above `row` (`row == rows` is the bottom edge) in
     /// `column`, or `None` inside a spanning cell.
-    fn horizontal(&self, row: usize, column: usize) -> Option<f32> {
+    fn horizontal(&self, row: usize, column: usize) -> Option<Edge> {
         let count = self.rows.len();
         let above = row.checked_sub(1).and_then(|r| self.slot(r, column));
         let below = (row < count).then(|| self.slot(row, column)).flatten();
@@ -207,29 +296,42 @@ impl<'a> Parts<'a> {
             return None;
         }
         let mut edge = Edge::default();
-        edge.add(self.cell(above), Side::Bottom);
-        edge.add(self.cell(below), Side::Top);
+        self.add_cell(&mut edge, above, Side::Bottom);
+        self.add_cell(&mut edge, below, Side::Top);
+        let part =
+            |edge: &mut Edge, style, side, origin| edge.add(style, side, origin, Owner::Part);
         if let Some(r) = row.checked_sub(1) {
-            edge.add(self.rows.get(r).copied(), Side::Bottom);
-            let group = self.groups.get(r).filter(|g| g.last);
-            edge.add(group.map(|g| g.group), Side::Bottom);
+            part(
+                &mut edge,
+                self.rows.get(r).copied(),
+                Side::Bottom,
+                Origin::Row,
+            );
+            let group = self.groups.get(r).filter(|g| g.last).map(|g| g.group);
+            part(&mut edge, group, Side::Bottom, Origin::RowGroup);
         }
-        edge.add(self.rows.get(row).copied(), Side::Top);
-        let group = self.groups.get(row).filter(|g| g.first);
-        edge.add(group.map(|g| g.group), Side::Top);
+        part(
+            &mut edge,
+            self.rows.get(row).copied(),
+            Side::Top,
+            Origin::Row,
+        );
+        let group = self.groups.get(row).filter(|g| g.first).map(|g| g.group);
+        part(&mut edge, group, Side::Top, Origin::RowGroup);
         let side = match (row == 0, row == count) {
             (true, _) => Some(Side::Top),
             (_, true) => Some(Side::Bottom),
             _ => None,
         };
         if let Some(side) = side {
-            edge.add(Some(self.table), side);
+            edge.add(Some(self.table), side, Origin::Table, Owner::Table);
             if let Some(parts) = self.columns.get(column) {
-                edge.add(parts.col, side);
-                edge.add(parts.group.map(|g| g.group), side);
+                part(&mut edge, parts.col, side, Origin::Column);
+                let group = parts.group.map(|g| g.group);
+                part(&mut edge, group, side, Origin::ColumnGroup);
             }
         }
-        Some(edge.width())
+        Some(edge)
     }
 }
 
@@ -237,43 +339,79 @@ impl<'a> Parts<'a> {
 /// the grid bounds.
 pub fn resolve(styles: &Styles, boxes: &BoxTree, grid: &Grid, table: &ComputedStyle) -> Collapsed {
     let parts = Parts::gather(styles, boxes, grid, table);
-    let half = |widths: &mut dyn Iterator<Item = Option<f32>>| {
-        widths.flatten().fold(0.0_f32, f32::max) / 2.0
-    };
-    let cells = grid
-        .cells
-        .iter()
-        .map(|cell| Edges {
-            top: half(&mut cell.columns().map(|c| parts.horizontal(cell.row, c))),
-            bottom: half(
-                &mut cell
-                    .columns()
-                    .map(|c| parts.horizontal(cell.row + cell.row_span, c)),
-            ),
-            left: half(&mut cell.rows().map(|r| parts.vertical(r, cell.column))),
-            right: half(
-                &mut cell
-                    .rows()
-                    .map(|r| parts.vertical(r, cell.column + cell.column_span)),
-            ),
-        })
-        .collect();
+    let mut cells = Vec::with_capacity(grid.cells.len());
+    let mut painted_cells = Vec::with_capacity(grid.cells.len());
+    for (index, cell) in grid.cells.iter().enumerate() {
+        let owner = Owner::Cell(u32::try_from(index).unwrap_or(u32::MAX));
+        let bottom = cell.row + cell.row_span;
+        let right = cell.column + cell.column_span;
+        let (used, painted) = sides(
+            halves(cell.columns().map(|c| parts.horizontal(cell.row, c)), owner),
+            halves(cell.rows().map(|r| parts.vertical(r, right)), owner),
+            halves(cell.columns().map(|c| parts.horizontal(bottom, c)), owner),
+            halves(cell.rows().map(|r| parts.vertical(r, cell.column)), owner),
+        );
+        cells.push(used);
+        painted_cells.push(painted);
+    }
     let rows = grid.rows.len();
     let columns = grid.columns;
-    let table = if rows == 0 || columns == 0 {
-        Edges {
+    let (table, painted_table) = if rows == 0 || columns == 0 {
+        let own = Edges {
             top: table.border_width.top / 2.0,
             right: table.border_width.right / 2.0,
             bottom: table.border_width.bottom / 2.0,
             left: table.border_width.left / 2.0,
-        }
+        };
+        (own, own)
     } else {
-        Edges {
-            top: half(&mut (0..columns).map(|c| parts.horizontal(0, c))),
-            bottom: half(&mut (0..columns).map(|c| parts.horizontal(rows, c))),
-            left: half(&mut (0..rows).map(|r| parts.vertical(r, 0))),
-            right: half(&mut (0..rows).map(|r| parts.vertical(r, columns))),
-        }
+        sides(
+            halves((0..columns).map(|c| parts.horizontal(0, c)), Owner::Table),
+            halves((0..rows).map(|r| parts.vertical(r, columns)), Owner::Table),
+            halves(
+                (0..columns).map(|c| parts.horizontal(rows, c)),
+                Owner::Table,
+            ),
+            halves((0..rows).map(|r| parts.vertical(r, 0)), Owner::Table),
+        )
     };
-    Collapsed { cells, table }
+    Collapsed {
+        cells,
+        table,
+        painted_cells,
+        painted_table,
+    }
+}
+
+/// Half the widest of `edges` (the side's geometry), and half the widest
+/// of those `owner` won (what it paints).
+fn halves(edges: impl Iterator<Item = Option<Edge>>, owner: Owner) -> (f32, f32) {
+    edges.flatten().fold((0.0, 0.0), |(used, painted), edge| {
+        (
+            used.max(edge.width() / 2.0),
+            painted.max(edge.painted_by(owner)),
+        )
+    })
+}
+
+/// Four sides' `halves`, as the used and the painted edges.
+fn sides(
+    top: (f32, f32),
+    right: (f32, f32),
+    bottom: (f32, f32),
+    left: (f32, f32),
+) -> (Edges<f32>, Edges<f32>) {
+    let used = Edges {
+        top: top.0,
+        right: right.0,
+        bottom: bottom.0,
+        left: left.0,
+    };
+    let painted = Edges {
+        top: top.1,
+        right: right.1,
+        bottom: bottom.1,
+        left: left.1,
+    };
+    (used, painted)
 }

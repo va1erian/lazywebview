@@ -105,7 +105,7 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     };
     let edges = BoxEdges {
         margin: horizontal.margin,
-        border,
+        border: table.painted_border,
         padding,
     };
     place::table(

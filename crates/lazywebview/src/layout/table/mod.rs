@@ -77,6 +77,11 @@ struct Prepared {
     cell_borders: Vec<Edges<f32>>,
     /// The table's own border, likewise.
     border: Edges<f32>,
+    /// The borders each cell and the table paint: their own when borders
+    /// are separate; when collapsing, half of each edge they won, 0 where
+    /// a neighbour won (what paint reads from the fragments).
+    painted_cells: Vec<Edges<f32>>,
+    painted_border: Edges<f32>,
     /// Horizontal and vertical `border-spacing`; none when collapsing.
     spacing: [f32; 2],
     columns: Columns,
@@ -160,16 +165,22 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
     let style = table_style(cx, id);
     let grid = Grid::build(document, styles, boxes, id);
     let collapse = style.inherited.border_collapse == BorderCollapse::Collapse;
-    let (cell_borders, border) = if collapse {
+    let (cell_borders, border, painted_cells, painted_border) = if collapse {
         let resolved = collapse::resolve(styles, boxes, &grid, style);
-        (resolved.cells, resolved.table)
+        (
+            resolved.cells,
+            resolved.table,
+            resolved.painted_cells,
+            resolved.painted_table,
+        )
     } else {
         let own = |cell: &grid::Cell| {
             boxes
                 .get(cell.id)
                 .map_or(Edges::default(), |b| styles.get(b.style).border_width)
         };
-        (grid.cells.iter().map(own).collect(), style.border_width)
+        let cells: Vec<_> = grid.cells.iter().map(own).collect();
+        (cells.clone(), style.border_width, cells, style.border_width)
     };
     let spacing = if collapse {
         [0.0, 0.0]
@@ -223,6 +234,8 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         collapse,
         cell_borders,
         border,
+        painted_cells,
+        painted_border,
         spacing,
         columns,
         grid_widths,
