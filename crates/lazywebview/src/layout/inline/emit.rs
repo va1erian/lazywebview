@@ -149,14 +149,16 @@ pub fn line(
                 x = clamp_px(x + piece.width);
             }
             Kind::Break | Kind::Newline => {
+                let bare = piece.kind == Kind::Break && vertical.without_metrics(index);
                 let fragment = if piece.kind == Kind::Break {
-                    break_box(cx, item)
+                    break_box(cx, item, bare)
                 } else {
                     text_fragment(cx, item, "", 0.0, 0.0)
                 };
+                let ascent = if bare { 0.0 } else { item.face.ascent };
                 let at = Point {
                     x,
-                    y: clamp_px(baseline - item.face.ascent),
+                    y: clamp_px(baseline - ascent),
                 };
                 kids.push(child(at, parent, fragment));
             }
@@ -308,14 +310,14 @@ fn text_fragment(
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }
 
-fn break_box(cx: &mut LayoutContext<'_>, item: &Item) -> FragmentId {
+fn break_box(cx: &mut LayoutContext<'_>, item: &Item, bare: bool) -> FragmentId {
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
         edges: BoxEdges::default(),
     };
     let size = Size {
         width: 0.0,
-        height: item.face.height(),
+        height: if bare { 0.0 } else { item.face.height() },
     };
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }

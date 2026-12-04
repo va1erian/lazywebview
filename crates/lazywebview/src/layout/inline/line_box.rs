@@ -99,6 +99,7 @@ impl Vertical {
         self.of_piece.clear();
         let root = self.open_slot(parts, 0, parts.root_style, parts.root_face, false);
         self.stack.push(root);
+        let mut content = false;
         for piece in placed {
             let current = self.stack.last().copied().unwrap_or(0);
             let item = parts.items.get(piece.item as usize);
@@ -135,16 +136,26 @@ impl Vertical {
                     self.close_slot(parts, slot);
                     slot
                 }
-                (Kind::Text(text), _) if parts.quirks && !text.is_empty() => {
-                    self.ensure_metrics(parts, current);
+                (Kind::Text(text), Some(item)) if parts.quirks && !text.is_empty() => {
+                    content = true;
+                    self.ensure_metrics(parts, current, item.style, &item.face);
                     current
                 }
-                (Kind::Break | Kind::Newline, _) if parts.quirks => {
-                    self.ensure_metrics(parts, current);
+                // A `<br>` ending a line whose content all sits in child
+                // inline boxes leaves its own box without metrics: Chrome
+                // gives it a 0×0 rect on the baseline and the line no strut
+                // (`inline-br-line-height-quirks`, `-limited-quirks`).
+                (Kind::Break, Some(item)) if parts.quirks && !content => {
+                    self.ensure_metrics(parts, current, item.style, &item.face);
+                    current
+                }
+                (Kind::Newline, Some(item)) if parts.quirks => {
+                    self.ensure_metrics(parts, current, item.style, &item.face);
                     current
                 }
                 _ => current,
             };
+            content |= matches!(piece.kind, Kind::Atomic);
             self.of_piece.push(slot);
         }
         self.place(empty);
@@ -155,6 +166,15 @@ impl Vertical {
                 .iter()
                 .map(|&slot| slots.get(slot).map_or(0.0, |s| s.baseline)),
         );
+    }
+
+    /// Whether placed piece `index` sits in a box left without metrics: a
+    /// `<br>` there is a 0×0 box on the baseline.
+    pub fn without_metrics(&self, index: usize) -> bool {
+        self.of_piece
+            .get(index)
+            .and_then(|&slot| self.slots.get(slot))
+            .is_some_and(|slot| !slot.has_metrics)
     }
 
     fn open_slot(
@@ -188,7 +208,9 @@ impl Vertical {
         self.slots.len() - 1
     }
 
-    fn ensure_metrics(&mut self, parts: &Parts<'_>, index: usize) {
+    /// Gives box `index` the metrics of `style` and `face`: the text's or
+    /// the `<br>`'s placed in it, as Blink's `EnsureTextMetrics` does.
+    fn ensure_metrics(&mut self, parts: &Parts<'_>, index: usize, style: StyleId, face: &Face) {
         let Some(slot) = self.slots.get_mut(index) else {
             return;
         };
@@ -196,7 +218,7 @@ impl Vertical {
             return;
         }
         slot.has_metrics = true;
-        let metrics = text_metrics(parts.styles.get(slot.style), &slot.face);
+        let metrics = text_metrics(parts.styles.get(style), face);
         slot.extent = Some(Extent::unite(slot.extent, metrics));
     }
 
