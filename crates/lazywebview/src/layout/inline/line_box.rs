@@ -10,9 +10,10 @@
 //! aligned boxes fitted in, is the line box.
 //!
 //! The line-height quirk (quirks and limited-quirks mode): an inline box,
-//! the root included, has metrics only once text or a `<br>` is placed in
-//! it, or if it has borders, padding or margins. So an image alone on a
-//! line (in a table cell, say) makes the line exactly as tall as itself.
+//! the root included, has metrics only once text is placed in it, or a
+//! `<br>` that is the line's only content, or if it has borders, padding or
+//! margins. So an image alone on a line (in a table cell, say), with or
+//! without a `<br>` after it, makes the line exactly as tall as itself.
 
 use super::items::{Face, layout_unit_round, line_height};
 use super::wrap::{Kind, Placed};
@@ -99,7 +100,12 @@ impl Vertical {
         self.of_piece.clear();
         let root = self.open_slot(parts, 0, parts.root_style, parts.root_face, false);
         self.stack.push(root);
-        let mut content = false;
+        let content = parts.quirks
+            && placed.iter().any(|piece| match &piece.kind {
+                Kind::Text(text) => !text.is_empty(),
+                Kind::Atomic => true,
+                _ => false,
+            });
         for piece in placed {
             let current = self.stack.last().copied().unwrap_or(0);
             let item = parts.items.get(piece.item as usize);
@@ -137,14 +143,14 @@ impl Vertical {
                     slot
                 }
                 (Kind::Text(text), Some(item)) if parts.quirks && !text.is_empty() => {
-                    content = true;
                     self.ensure_metrics(parts, current, item.style, &item.face);
                     current
                 }
-                // A `<br>` ending a line whose content all sits in child
-                // inline boxes leaves its own box without metrics: Chrome
-                // gives it a 0×0 rect on the baseline and the line no strut
-                // (`inline-br-line-height-quirks`, `-limited-quirks`).
+                // A `<br>` ending a line with content (in child inline
+                // boxes, or atomic) leaves its own box without metrics:
+                // Chrome gives it a 0×0 rect on the baseline and the line no
+                // strut (`inline-br-line-height-quirks`, `-limited-quirks`,
+                // `inline-br-after-atomic-quirks`).
                 (Kind::Break, Some(item)) if parts.quirks && !content => {
                     self.ensure_metrics(parts, current, item.style, &item.face);
                     current
@@ -155,7 +161,6 @@ impl Vertical {
                 }
                 _ => current,
             };
-            content |= matches!(piece.kind, Kind::Atomic);
             self.of_piece.push(slot);
         }
         self.place(empty);
