@@ -175,6 +175,17 @@ fn a_float_does_not_fit_where_other_floats_overlap() {
 }
 
 #[test]
+fn floats_outside_the_containing_block_do_not_block_an_oversized_box() {
+    let mut floats = FloatContext::new(400.0);
+    floats.place(Float::Left, size(80.0, 100.0), 0.0);
+    floats.place(Float::Right, size(150.0, 10.0), 0.0);
+    let nested = room(100.0, 200.0);
+    assert_eq!(floats.fit(0.0, size(250.0, 10.0), nested), (10.0, nested));
+    let point = floats.place_within(Float::Left, size(250.0, 10.0), 0.0, nested);
+    assert_eq!(point, at(100.0, 10.0));
+}
+
+#[test]
 fn floats_never_go_above_an_earlier_float() {
     let mut floats = FloatContext::new(300.0);
     floats.place(Float::Left, size(10.0, 10.0), 50.0);

@@ -172,8 +172,12 @@ impl FloatContext {
         let (inner_left, inner_right) = (within.left, within.right());
         // A left float reaching past `inner_right - width` leaves too little
         // room even with no right float, and the same on the right.
-        let left = self.left.over(top, end, clamp_px(inner_right - width));
-        let right = self.right.over(top, end, clamp_px(-(inner_left + width)));
+        // Only a float that narrows `within` blocks: one wider than
+        // `within` must not count floats outside it.
+        let left_blocks = clamp_px(inner_right - width).max(inner_left);
+        let right_blocks = clamp_px(-(inner_left + width)).max(-inner_right);
+        let left = self.left.over(top, end, left_blocks);
+        let right = self.right.over(top, end, right_blocks);
         let left_edge = left.map_or(inner_left, |found| inner_left.max(found.reach));
         let right_edge = right.map_or(inner_right, |found| inner_right.min(-found.reach));
         // The room grows only once the floats reaching furthest on a side
