@@ -299,7 +299,8 @@ fn defined_widths(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<LengthAuto> {
 /// is placed against the cell's final padding box
 /// (`block-absolute-positioned-cell`). Nested tables are checked but not
 /// entered (their cells answer for themselves), so every box is visited by
-/// one cell only.
+/// one cell only, unless the cell places boxes: those in a nested table are
+/// its own, so it enters them.
 fn needs_row_height(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
     let (styles, boxes) = (cx.styles, cx.boxes);
     let places_boxes = containing::is_containing_block(cx, cell);
@@ -318,7 +319,8 @@ fn needs_row_height(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
         if percent(id) {
             return true;
         }
-        if !matches!(boxes.get(id).map(|b| b.kind), Some(BoxKind::Table)) {
+        // An `absolute` box in a nested table is the cell's to place.
+        if places_boxes || !matches!(boxes.get(id).map(|b| b.kind), Some(BoxKind::Table)) {
             pending.extend(boxes.children(id));
         }
     }

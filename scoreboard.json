@@ -35,6 +35,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "block-absolute-cell-nested-table.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-nested-table.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "block-absolute-cell-percent-height.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
