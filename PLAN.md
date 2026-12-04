@@ -176,7 +176,16 @@ are summed in one final walk.
 The rest of the contract:
 
 - Every element's box yields at least one `Box` fragment with its `NodeId`
-  and used edges, table rows and row groups included.
+  and used edges, table rows and row groups included. A block inside an
+  inline sits in a wrapper block per inline it left, carrying that inline's
+  `NodeId` with an anonymous style (`tree/build.rs`), so the inline's box
+  spans the block as in Chrome.
+- A table cell's content height (its children, with the margins that
+  collapse through them into the cell, plus its own vertical borders and
+  paddings, before its `height` and its row stretch it) is
+  `block::cell_content_height(cx, laid.fragment)`. It is a side table in
+  `block::Cache` rather than a `Laid` field so that the contexts that build
+  a `Laid` need not change.
 - Text fragments are ascent + descent high, one per text node per line (a tab
   and a preserved newline are fragments of their own). The dump reports each
   fragment as a rectangle and, for `pre-wrap`, cuts the spaces that start a line

@@ -30,11 +30,13 @@ pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use self::collapse::Cursor;
 use self::flow::Container;
 use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::float::FloatContext;
-use super::fragment::{Child, FragmentKind};
+use super::fragment::{Child, FragmentId, FragmentKind};
 use super::inline;
 use super::tree::{BoxId, BoxKind, LayoutBox};
 use crate::dom::{QuirksMode, known};
@@ -53,6 +55,20 @@ pub struct Cache {
     /// Per box, what the host said about an image's size once asked
     /// (`replaced.rs`): intrinsic sizing and layout both need it.
     pub(in crate::layout) image_sizes: Vec<Option<Option<Size>>>,
+    /// Per table cell fragment, the height its content gives it
+    /// ([`cell_content_height`]).
+    cell_content_heights: HashMap<FragmentId, f32>,
+}
+
+/// The border-box height a table cell's content gives it, laid out as
+/// `fragment`: its children with the margins that collapse through them
+/// into the cell, plus its own vertical borders and paddings, before its
+/// own `height` and its row stretch it. What `vertical-align: middle` and
+/// `bottom` place the content by (`table-cell-collapsed-margin-align`: the
+/// margins are on no fragment, so they cannot be read off the tree).
+/// `None` if `fragment` is not a cell laid out by [`layout`].
+pub fn cell_content_height(cx: &LayoutContext<'_>, fragment: FragmentId) -> Option<f32> {
+    cx.block_cache.cell_content_heights.get(&fragment).copied()
 }
 
 /// The intrinsic widths of a block container (a block, a table cell or a
@@ -173,13 +189,12 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     // floats (§10.6.7).
     let content =
         clamp_px(cursor.content_bottom() + container.end(cursor.pending())).max(floats.bottom());
+    let needed = clamp_px(content + extras);
     let height = if cell {
         // A cell is as tall as its row (C3's second pass) and at least its
         // own `height`, which in a table is a minimum.
         let own = sizing::definite_height(style, None, extras).unwrap_or(0.0);
-        clamp_px(content + extras)
-            .max(own)
-            .max(space.containing_height.unwrap_or(0.0))
+        needed.max(own).max(space.containing_height.unwrap_or(0.0))
     } else {
         sizing::used_height(style, space.containing_height, extras, content)
             .max(fill.unwrap_or(0.0))
@@ -193,6 +208,9 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         edges: frame.edges(),
     };
     let fragment = cx.fragments.push(kind, node, style_id, size, &kids);
+    if cell {
+        cx.block_cache.cell_content_heights.insert(fragment, needed);
+    }
     kids.clear();
     cx.block_cache.buffers.push(kids);
     Laid {

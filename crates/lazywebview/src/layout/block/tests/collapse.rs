@@ -2,10 +2,12 @@
 
 use crate::dom::{NodeId, known};
 use crate::geom::Edges;
+use crate::layout::block::cell_content_height;
 use crate::layout::block::fixture::{Page, TestHost, box_of, px, sides};
 use crate::layout::block::flow::leading_margins;
-use crate::style::Overflow;
-use crate::style::computed::LengthAuto;
+use crate::layout::context::{Sizing, Space};
+use crate::style::computed::{LengthAuto, LengthPercentage};
+use crate::style::{Display, Overflow};
 
 fn vertical(top: f32, bottom: f32) -> Edges<LengthAuto> {
     Edges {
@@ -156,4 +158,31 @@ fn margins_collapsing_into_an_open_top_are_found_without_layout() {
         [open, padded].map(|node| leading_margins(cx, box_of(cx.boxes, node), 800.0).resolve())
     });
     assert_eq!(margins, [50.0, 0.0]);
+}
+
+#[test]
+fn a_cells_content_height_counts_the_margins_that_collapse_through_its_child() {
+    let mut page = page();
+    let body = page.body;
+    let table = page.element(body, known::TABLE, |s| s.display = Display::Table);
+    let row = page.element(table, known::TR, |s| s.display = Display::TableRow);
+    let cell = page.element(row, known::TD, |s| {
+        s.display = Display::TableCell;
+        s.padding = sides(LengthPercentage::px(1.0));
+    });
+    let wrapper = page.element(cell, known::DIV, |_| {});
+    block(&mut page, wrapper, 20.0, 30.0, 16.0);
+    let measured = page.with_context(&mut TestHost::default(), |cx| {
+        let laid = cx.layout(
+            box_of(cx.boxes, cell),
+            Space {
+                containing_width: 100.0,
+                available_width: 100.0,
+                containing_height: Some(120.0),
+                sizing: Sizing::Exact(100.0),
+            },
+        );
+        (laid.size.height, cell_content_height(cx, laid.fragment))
+    });
+    assert_eq!(measured, (120.0, Some(68.0)), "1 + 20 + 16 + 30 + 1");
 }
