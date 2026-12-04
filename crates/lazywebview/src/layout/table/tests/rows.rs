@@ -322,3 +322,23 @@ fn the_second_layout_moves_baselines_not_rows() {
     assert_box(&r, full, [11.0, 537.0, 68.0, 94.0]);
     assert_word(&r, full, [13.0, 629.0]);
 }
+
+/// With block layout's own content (no stand-in): a cell with a `height`
+/// still centres what its content needs, not its whole height.
+#[test]
+fn block_layout_cells_centre_their_content() {
+    let mut page = Page::new();
+    let t = page.element(page.body, known::TABLE, &[], table());
+    let (_, tr) = page.group_and_row(t);
+    let square = block().width(16.0).height(16.0);
+    let tall = page.element(tr, known::TD, &[], cell().height(60.0));
+    let centred = page.element(tall, known::DIV, &[], square);
+    let bottom = cell().valign(VerticalAlign::Bottom);
+    let short = page.element(tr, known::TD, &[], bottom);
+    let low = page.element(short, known::DIV, &[], square);
+    let r = page.render(&[(t, 8.0)]);
+    assert_box(&r, tall, [10.0, 10.0, 18.0, 62.0]);
+    assert_box(&r, centred, [11.0, 33.0, 16.0, 16.0]);
+    assert_box(&r, short, [30.0, 10.0, 18.0, 62.0]);
+    assert_box(&r, low, [31.0, 55.0, 16.0, 16.0]);
+}
