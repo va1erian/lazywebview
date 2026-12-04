@@ -154,18 +154,25 @@ fn images_are_replaced_whatever_their_display() {
 }
 
 #[test]
-fn list_items_get_no_marker_while_its_text_is_empty() {
+fn list_items_get_a_marker_with_their_ordinal() {
     let mut page = Page::new();
     let body = page.body;
     let list = page.element(body, known::OL, |_| {});
-    let item = page.element(list, known::LI, |s| s.height = px(16.0));
+    let item = page.element(list, known::LI, |s| {
+        s.height = px(16.0);
+        s.inherited.list_style_type = crate::style::keywords::ListStyleType::Decimal;
+    });
     page.text(item, "one");
     let tree = tree_of(&page);
     let item_box = crate::layout::block::fixture::box_of(&tree, item);
-    assert!(
-        tree.children(item_box)
-            .all(|child| !matches!(some(tree.get(child)).kind, BoxKind::Marker(_)))
-    );
+    let markers: Vec<&str> = tree
+        .children(item_box)
+        .filter_map(|child| match some(tree.get(child)).kind {
+            BoxKind::Marker(text) => Some(tree.marker_text(text)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(markers, ["1. "]);
 }
 
 #[test]
