@@ -29,6 +29,8 @@ pub struct OpenLine {
     /// wrap rather than at the end of the paragraph.
     soft_wrapped: bool,
     texts: Vec<(FragmentId, NodeId, Rect)>,
+    /// How many texts came before the line's last atomic inline.
+    atomic_after: usize,
 }
 
 impl OpenLine {
@@ -39,11 +41,17 @@ impl OpenLine {
             forced_break,
             soft_wrapped,
             texts: Vec::new(),
+            atomic_after: 0,
         }
     }
 
     pub fn id(&self) -> FragmentId {
         self.id
+    }
+
+    /// An atomic inline: spaces before it do not hang.
+    pub fn add_atomic(&mut self) {
+        self.atomic_after = self.texts.len();
     }
 
     pub fn add_text(&mut self, fragment: FragmentId, node: NodeId, rect: Rect) {
@@ -71,7 +79,8 @@ impl OpenLine {
                         _ => false,
                     })
             })
-            .unwrap_or(0);
+            .filter(|&last| last >= self.atomic_after)
+            .unwrap_or(self.texts.len().saturating_sub(1));
         for (index, &(id, node, rect)) in self.texts.iter().enumerate() {
             let Some(fragment) = fragments.get(id) else {
                 continue;

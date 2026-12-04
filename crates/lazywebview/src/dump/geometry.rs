@@ -5,12 +5,12 @@
 //! says).
 
 use super::text_rects::{OpenLine, mark_wrapped_lines};
-use crate::dom::{Document, NodeId};
+use crate::dom::{Document, NodeId, known};
 use crate::geom::{Point, Rect, Size};
 use crate::host::Host;
 use crate::layout::fragment::BoxEdges;
 use crate::layout::{FragmentKind, FragmentTree, Visit};
-use crate::style::Styles;
+use crate::style::{Display, Styles};
 
 /// Per-node geometry, indexed by [`NodeId`].
 pub struct Geometry {
@@ -49,6 +49,13 @@ impl Geometry {
                         }
                         (FragmentKind::Box { edges, .. }, Some(node)) => {
                             geometry.add_box(node, rect, *edges);
+                            let atomic = styles.get(fragment.style).display != Display::Inline
+                                || document
+                                    .element(node)
+                                    .is_some_and(|e| e.is_html(known::IMG));
+                            if let Some(line) = open_lines.last_mut().filter(|_| atomic) {
+                                line.add_atomic();
+                            }
                         }
                         (FragmentKind::Text { .. }, Some(node)) => match open_lines.last_mut() {
                             Some(line) => line.add_text(id, node, rect),

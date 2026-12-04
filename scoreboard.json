@@ -107,6 +107,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "block-absolute-in-relative-inline.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.0417,
+  "style": 1.0,
+  "text": 0.0833
+ },
+ "block-absolute-in-relative-inline.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.0417,
+  "style": 1.0,
+  "text": 0.0833
+ },
  "block-absolute-insets.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -1063,6 +1075,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-box-around-block-end-edge.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-box-around-block-end-edge.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-box-around-block.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -1096,6 +1120,18 @@
   "text": 1.0
  },
  "inline-box-around-empty-block.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-box-edge-at-full-line.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-box-edge-at-full-line.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
@@ -1674,6 +1710,18 @@
   "layout": 1.0,
   "style": 1.0,
   "text": 1.0
+ },
+ "inline-pre-wrap-hanging-spaces.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 0.9756
+ },
+ "inline-pre-wrap-hanging-spaces.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 0.9756
  },
  "inline-rtl-inline-blocks.480.fixed": {
   "dom": 1.0,
@@ -3127,6 +3175,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "table-collapse-rtl.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.1538,
+  "style": 1.0,
+  "text": 0.0
+ },
+ "table-collapse-rtl.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.1538,
+  "style": 1.0,
+  "text": 0.0
+ },
  "table-colspan-exceeds.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -3604,6 +3664,18 @@
   "dom": 1.0,
   "layout": 1.0,
   "pixel": 0.9982,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-row-group-height.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-row-group-height.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },

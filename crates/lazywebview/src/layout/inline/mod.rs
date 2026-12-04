@@ -425,15 +425,20 @@ fn separators(placed: &[Placed], prepared: &Prepared, hanging: bool) -> usize {
     let mut count = 0usize;
     let mut trailing = 0usize;
     for piece in placed {
-        if let Kind::Text(text) = &piece.kind {
-            let string = prepared.items.text(text);
-            count += string.chars().filter(|&c| emit::is_separator(c)).count();
-            let spaces = string.len() - string.trim_end_matches(' ').len();
-            trailing = if spaces == string.len() {
-                trailing + spaces
-            } else {
-                spaces
-            };
+        match &piece.kind {
+            Kind::Text(text) => {
+                let string = prepared.items.text(text);
+                count += string.chars().filter(|&c| emit::is_separator(c)).count();
+                let spaces = string.len() - string.trim_end_matches(' ').len();
+                trailing = if spaces == string.len() {
+                    trailing + spaces
+                } else {
+                    spaces
+                };
+            }
+            // The hanging spaces stop there, as `wrap/end.rs` finds them.
+            Kind::Atomic => trailing = 0,
+            _ => {}
         }
     }
     if hanging {

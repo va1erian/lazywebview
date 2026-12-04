@@ -65,8 +65,12 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   hanging through a box start before the line's end
   (`aa bb cc <span> </span>`), Chrome keeps the last word's spaces in its
   text rectangle; we cut them into one of their own, as where they reach
-  the end (`dump/text_rects.rs` sees the line justified). Layout is right.
-  `inline-pre-wrap-hanging-spaces` (text 0.97).
+  the end (`dump/text_rects.rs` only sees the last text past the line's
+  edge, which justification put there). Layout is right.
+  `inline-pre-wrap-hanging-spaces` (text 0.98). On a right-to-left line the
+  separators that justification widens are counted in logical order but
+  taken in visual order, so hanging spaces there can be widened instead.
+  No fixture.
 
 **Style**
 
