@@ -27,7 +27,7 @@ use super::flow::Container;
 use super::sizing;
 use crate::geom::{Point, Size};
 use crate::layout::context::{LayoutContext, Sizing, Space};
-use crate::layout::fragment::Child;
+use crate::layout::fragment::{Child, FragmentId, FragmentKind};
 use crate::layout::tree::{BoxId, BoxKind};
 use crate::limits::clamp_px;
 use crate::style::computed::LengthAuto;
@@ -99,6 +99,18 @@ impl Axis {
             }
         };
         clamp_px(offset)
+    }
+
+    /// The margins an `auto` margin resolved to between two insets, from
+    /// the border-box start `offset`; `None` when no `auto` margin was used.
+    fn used_margins(&self, extent: f32, offset: f32) -> Option<(f32, f32)> {
+        let (start, end) = self.start.zip(self.end)?;
+        (self.margin_start_auto || self.margin_end_auto).then(|| {
+            (
+                clamp_px(offset - start),
+                clamp_px(extent - end - self.size - offset),
+            )
+        })
     }
 }
 
@@ -185,13 +197,56 @@ pub(super) fn place(
         end_wins: false,
         keep_in_start: false,
     };
+    let x = horizontal.offset(width);
+    let y = vertical.offset(block.size.height);
+    let fragment = with_used_margins(
+        cx,
+        laid.fragment,
+        horizontal.used_margins(width, x),
+        vertical.used_margins(block.size.height, y),
+    );
     kids.push(Child {
         offset: Point {
-            x: clamp_px(block.corner.x + horizontal.offset(width)),
-            y: clamp_px(block.corner.y + vertical.offset(block.size.height)),
+            x: clamp_px(block.corner.x + x),
+            y: clamp_px(block.corner.y + y),
         },
-        fragment: laid.fragment,
+        fragment,
     });
+}
+
+/// `fragment`, pushed again with the margins its `auto` margins resolved
+/// to, which the dump reports as Chrome does (`block-absolute-auto-margins`);
+/// `fragment` itself when there are none. Its layout is cached with the
+/// margins sizing gave it, which knows nothing of the insets.
+fn with_used_margins(
+    cx: &mut LayoutContext<'_>,
+    fragment: FragmentId,
+    horizontal: Option<(f32, f32)>,
+    vertical: Option<(f32, f32)>,
+) -> FragmentId {
+    if horizontal.is_none() && vertical.is_none() {
+        return fragment;
+    }
+    let Some(laid) = cx.fragments.get(fragment) else {
+        return fragment;
+    };
+    let FragmentKind::Box {
+        layout_box,
+        mut edges,
+    } = laid.kind
+    else {
+        return fragment;
+    };
+    if let Some((left, right)) = horizontal {
+        (edges.margin.left, edges.margin.right) = (left, right);
+    }
+    if let Some((top, bottom)) = vertical {
+        (edges.margin.top, edges.margin.bottom) = (top, bottom);
+    }
+    let (node, style, size) = (laid.node, laid.style, laid.size);
+    let kids = cx.fragments.kids(fragment).to_vec();
+    let kind = FragmentKind::Box { layout_box, edges };
+    cx.fragments.push(kind, node, style, size, &kids)
 }
 
 fn container_direction(cx: &LayoutContext<'_>, container: &Container) -> Direction {
