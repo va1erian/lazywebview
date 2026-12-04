@@ -9,9 +9,9 @@ dependency list is checked, not trusted.
 import subprocess
 import sys
 
-# Crates `lazywebview` may depend on, directly or transitively. Empty: it has
-# no dependencies today.
-ALLOWED = frozenset()
+# Crates `lazywebview` may depend on, directly or transitively. `cssparser`
+# tokenises CSS (PLAN.md P0-1); the others are what it pulls in.
+ALLOWED = frozenset({"cssparser", "dtoa", "dtoa-short", "itoa", "smallvec"})
 
 
 def dependencies():
