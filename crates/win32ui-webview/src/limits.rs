@@ -44,8 +44,8 @@ pub const UPLOAD_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 pub const MAX_UPLOADS_PER_FRAME: usize = 3;
 
 /// Most characters of a refused link's `href` reported to the host
-/// (`WebViewEvent::LinkRefused`): enough to recognise it, short enough to
-/// show.
+/// (`WebViewEvent::LinkRefused`) before the ellipsis that marks a cut: enough
+/// to recognise it, short enough to show.
 pub const MAX_REFUSED_HREF_CHARS: usize = 256;
 
 /// Most distinct font families (with weight and style) a page may name.

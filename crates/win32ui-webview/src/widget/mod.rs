@@ -36,9 +36,11 @@ pub enum WebViewEvent {
     /// The user clicked a link the view will not hand on: another scheme
     /// (`javascript:`, `file:`), a local or relative path, a `#fragment`, or
     /// a target holding control characters. The text is the `href` made fit
-    /// to show: control and invisible formatting characters dropped, cut to
+    /// to show: control and invisible characters dropped, the white space
+    /// around it removed, cut to
     /// [`MAX_REFUSED_HREF_CHARS`](crate::limits::MAX_REFUSED_HREF_CHARS)
-    /// with an ellipsis. It is for telling the user, never for opening.
+    /// with an ellipsis. It is for telling the user, never for opening; a
+    /// link left blank by that raises nothing.
     LinkRefused(String),
     /// The render thread could not be started, so no page will ever be laid
     /// out and the view stays blank; the text says why. Raised once, while

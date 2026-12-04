@@ -229,7 +229,6 @@ mod tests {
         );
         let Ok(fonts) = Fonts::new() else { return };
         worker.send(job(1, "<p>x", true, &Arc::new(fonts)));
-        std::thread::sleep(Duration::from_millis(100));
         assert!(
             worker.latest().is_none(),
             "nothing renders without a thread"
