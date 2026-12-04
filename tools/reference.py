@@ -51,11 +51,17 @@ def find(candidates, what):
 
 def fixed_font_css():
     """Every glyph of every element comes from LwFixed (1em per code point;
-    tools/makefont.py). One face per style, so nothing is synthesised."""
+    tools/makefont.py). One face per style, so nothing is synthesised.
+
+    The rule sits in a cascade layer because an important declaration in a
+    layer beats every unlayered one, whatever its specificity: mail often
+    says `.headline{font-family:x!important}`, which a bare `*` would lose
+    to. Only a `style` attribute's `!important` still wins. lwv measures
+    every family as LwFixed, so it needs no such help."""
     data = base64.b64encode(FONT.read_bytes()).decode()
     face = "@font-face{font-family:LwFixed;font-weight:1 1000;font-style:%s;src:url(data:font/ttf;base64,%s)}"
     return face % ("normal", data) + face % ("italic", data) + (
-        "*,*::before,*::after{font-family:LwFixed!important}"
+        "@layer lw{*,*::before,*::after{font-family:LwFixed!important}}"
     )
 
 

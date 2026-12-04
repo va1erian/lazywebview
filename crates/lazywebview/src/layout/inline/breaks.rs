@@ -7,9 +7,11 @@
 //!
 //! The tailoring: between two printable ASCII characters Chrome does not
 //! ask ICU but reads its own table (Blink's `kAsciiLineBreakTable`), which
-//! allows a break only after `-` and `?` and before an opening bracket.
-//! So a URL breaks after `with-` and `segments?` but never after `/`, where
-//! UAX #14 would (`inline-long-url-word-break`).
+//! allows a break after `-` and `?` before most characters, and before an
+//! opening bracket after some punctuation. So a URL breaks after `with-`
+//! and `segments?` but never after `/`, where UAX #14 would
+//! (`inline-long-url-word-break`), and `2024-2025` breaks after the hyphen,
+//! where UAX #14 would not (`inline-break-hyphen-digit`).
 //!
 //! Two more places where Chrome allows a break that UAX #14 forbids
 //! (`inline-break-space-before-punctuation`, `inline-break-around-atomics`):
@@ -39,10 +41,12 @@ pub fn opportunities(text: &str) -> impl Iterator<Item = (usize, Break)> + '_ {
     let mut uax14 = linebreaks(text).peekable();
     let mut chars = text.char_indices();
     let mut previous: Option<char> = None;
+    let mut before_previous: Option<char> = None;
     let mut done = false;
     std::iter::from_fn(move || {
         for (offset, c) in chars.by_ref() {
             let before = previous.replace(c);
+            let two_before = std::mem::replace(&mut before_previous, before);
             while uax14.next_if(|&(at, _)| at < offset).is_some() {}
             let found = uax14.next_if(|&(at, _)| at == offset).map(|(_, kind)| kind);
             let Some(before) = before else {
@@ -59,7 +63,7 @@ pub fn opportunities(text: &str) -> impl Iterator<Item = (usize, Break)> + '_ {
             } else {
                 match (ascii_printable(before), ascii_printable(c)) {
                     (Some(before), Some(after)) => {
-                        ascii_allows(before, after).then_some(BreakOpportunity::Allowed)
+                        ascii_allows(two_before, before, after).then_some(BreakOpportunity::Allowed)
                     }
                     _ => found,
                 }
@@ -163,14 +167,20 @@ fn ascii_printable(c: char) -> Option<u8> {
     u8::try_from(c).ok().filter(|b| (0x21..=0x7e).contains(b))
 }
 
-/// Blink's ASCII table, reduced to the breaks it allows: after a hyphen
-/// before a letter, after a question mark before a letter or digit, and
-/// before an opening bracket after a letter or digit.
-fn ascii_allows(before: u8, after: u8) -> bool {
+/// Blink's ASCII table, reduced to the breaks it allows between `before`
+/// and `after`, which follow `two_before`. Measured in Chrome pair by pair
+/// (all 94 × 94); `inline-break-hyphen-digit` pins the hyphen's row.
+fn ascii_allows(two_before: Option<char>, before: u8, after: u8) -> bool {
     match before {
-        b'-' => after.is_ascii_alphabetic(),
-        b'?' => after.is_ascii_alphanumeric(),
-        _ => before.is_ascii_alphanumeric() && matches!(after, b'(' | b'[' | b'{' | b'<'),
+        // Blink's one exception to its table: a hyphen before a digit ends
+        // a line after a letter or digit (`1234-5678`, `ab-12`), but not
+        // where it reads as a minus sign (` -1`, `(-1`).
+        b'-' if after.is_ascii_digit() => two_before.is_some_and(|c| c.is_ascii_alphanumeric()),
+        b'-' => !b"!$),./:;?]}".contains(&after),
+        b'?' => !b"!\"'),./:;?]}".contains(&after),
+        b'!' | b'"' | b'#' | b'%' | b'&' | b')' | b'*' | b'+' | b',' | b'.' | b':' | b';'
+        | b'=' | b'>' | b'\\' | b']' | b'|' | b'}' | b'~' => b"(<[{".contains(&after),
+        _ => false,
     }
 }
 
@@ -223,8 +233,22 @@ mod tests {
         let url = "https://example.com/a/very/long/path/with-many-segments?query=string";
         assert_eq!(allowed(url), [42, 47, 56]);
         assert_eq!(allowed("a/slash/path, x"), [14]);
-        assert_eq!(allowed("12-34 a-b"), [6, 8]);
-        assert_eq!(allowed("f(x) [y]"), [1, 5]);
+        assert_eq!(allowed("12-34 a-b"), [3, 6, 8]);
+        assert_eq!(allowed("f(x) [y]"), [5]);
+        assert_eq!(allowed("x),(y"), [3]);
+    }
+
+    #[test]
+    fn a_hyphen_breaks_before_a_digit_only_after_a_letter_or_digit() {
+        // `inline-break-hyphen-digit`.
+        assert_eq!(allowed("2024-2025"), [5]);
+        assert_eq!(allowed("ab-12"), [3]);
+        assert_eq!(allowed("x -12"), [2]);
+        assert_eq!(allowed("(-12"), Vec::<usize>::new());
+        assert_eq!(allowed("\u{e9}-12"), Vec::<usize>::new());
+        assert_eq!(allowed("-12"), Vec::<usize>::new());
+        assert_eq!(allowed("1--2"), [2]);
+        assert_eq!(allowed("a-.b?\"c?$"), [8]);
     }
 
     #[test]

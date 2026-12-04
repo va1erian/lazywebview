@@ -4,6 +4,7 @@
 //! does; each has its own idea of what to make of it.
 
 use crate::geom::Color;
+use crate::limits::MAX_IMAGE_DIMENSION;
 
 /// A `width`, `height` or other length attribute.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,6 +51,23 @@ pub fn dimension(value: &str) -> Option<Dimension> {
     } else {
         Dimension::Px(number)
     })
+}
+
+/// The ratio an element's `width` and `height` attributes give it: HTML's
+/// "map to the aspect-ratio property (using dimension rules)", which needs
+/// both to be lengths, not percentages. Chrome lays out a zero side as if
+/// there were no ratio (`inline-images-unloaded-ratio`), so that is `None`.
+pub fn attribute_ratio(width: &str, height: &str) -> Option<f32> {
+    match (dimension(width)?, dimension(height)?) {
+        (Dimension::Px(width), Dimension::Px(height)) if width > 0.0 && height > 0.0 => {
+            // Bounded like an image's own ratio, so no side follows from
+            // it as an infinity; the quotient, not each side, so that large
+            // proportional attributes keep their ratio.
+            let bound = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
+            Some((width / height).clamp(1.0 / bound, bound))
+        }
+        _ => None,
+    }
 }
 
 /// "Rules for parsing non-negative integers".
@@ -208,6 +226,20 @@ mod tests {
         assert_eq!(non_negative_integer("-4"), None);
         assert_eq!(integer("-4"), Some(-4));
         assert_eq!(integer(""), None);
+    }
+
+    #[test]
+    fn attribute_ratios_need_two_positive_lengths() {
+        assert_eq!(attribute_ratio("120", "60px"), Some(2.0));
+        assert_eq!(attribute_ratio("40000", "20000"), Some(2.0));
+        assert_eq!(attribute_ratio("120", "60%"), None);
+        assert_eq!(attribute_ratio("0", "60"), None);
+        assert_eq!(attribute_ratio("120", "0"), None);
+        assert_eq!(attribute_ratio("120", ""), None);
+        let huge = "9".repeat(400);
+        assert_eq!(attribute_ratio(&huge, &huge), Some(1.0));
+        let steep = attribute_ratio(&huge, "0.0000001").unwrap_or(f32::INFINITY);
+        assert!(steep.is_finite() && steep <= MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION);
     }
 
     #[test]

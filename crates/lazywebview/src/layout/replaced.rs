@@ -6,17 +6,12 @@
 //! `min-*`/`max-*` keeping the ratio (§10.4's table).
 //!
 //! An image the host has no size for (not loaded, blocked, broken, or no
-//! `src`) is drawn the way Chrome draws a broken image
-//! (`inline-images-unloaded`):
-//!
-//! - With alt text, it is the alt text beside a 16 px icon, wrapping
-//!   under it (`alt.rs`). An inline one ignores its `width` and `height`
-//!   and shrinks to fit; a block-level one is sized like a block.
-//! - Without, it is the box its `width` and `height` give, 16 px (the
-//!   icon) on a side that has none; `alt=""` makes such a side 0.
-//! - In quirks mode, one with alt text whose `width` and `height` are both
-//!   set is that box too (Chrome keeps the size the page asked for); the
-//!   alt text is not drawn in it.
+//! `src`) is laid out the way Chrome lays out a broken image: an empty box
+//! of the size the page gives it, or its alt text beside a 16 px icon,
+//! wrapping under it (`alt.rs`); `unloaded.rs` says which, and with what
+//! `width` and `height`. An inline alt-text box shrinks to fit, as does an
+//! inline-block or floated one with an `auto` width; any other is sized
+//! like a block.
 //!
 //! Inline layout lays the box out through [`LayoutContext::layout`] as an
 //! atomic inline and aligns it by [`Laid::baselines`], which only the
@@ -27,20 +22,22 @@
 
 mod alt;
 pub mod size;
+mod unloaded;
 
 #[cfg(test)]
 mod tests;
 
 use self::size::{Constraints, Natural, used_size};
+use self::unloaded::{Shown, unloaded};
 use super::block::sizing;
 use super::context::{Baselines, IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
 use super::fragment::{BoxEdges, FragmentKind};
 use super::tree::BoxId;
-use crate::dom::{NodeId, QuirksMode, known};
+use crate::dom::{NodeId, known};
 use crate::geom::{Edges, Point, Size};
 use crate::limits::{MAX_COORDINATE, clamp_px};
-use crate::style::computed::LengthAuto;
-use crate::style::{ComputedStyle, Float, StyleId};
+use crate::style::computed::{LengthAuto, MaxSize};
+use crate::style::{ComputedStyle, Display, Float, StyleId};
 
 /// The broken-image icon Chrome shows, in CSS px.
 const ICON: f32 = 16.0;
@@ -57,12 +54,22 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
         cx.fragments.note_image_dependency(node);
     }
     let content = match source(cx, id, node, style) {
-        Source::Alt(_) => alt::widths(cx, id),
-        Source::Natural(natural) => {
-            let mut constraints = Constraints::of(style, 0.0, None, pb);
-            constraints.width = None;
-            constraints.min_width = 0.0;
-            constraints.max_width = MAX_COORDINATE;
+        Source::Alt { .. } => alt::widths(cx, id),
+        Source::Natural { natural, sizes } => {
+            let mut constraints = Constraints::of(style, sizes, 0.0, None, pb);
+            // The caller applies the image's own `width` and its limits,
+            // taking a percentage as `auto`; when the width is not the
+            // image's own (`is_inline_alt_text`), that is done here.
+            let own = sizes.0 == style.width;
+            if own || !is_absolute(sizes.0) {
+                constraints.width = None;
+            }
+            if own || !is_absolute(style.min_width) {
+                constraints.min_width = 0.0;
+            }
+            if own || !matches!(style.max_width, MaxSize::Length(l) if l.is_absolute()) {
+                constraints.max_width = MAX_COORDINATE;
+            }
             let width = used_size(natural, &constraints).width;
             IntrinsicWidths {
                 min: width,
@@ -82,8 +89,8 @@ pub fn alt_text<'d>(cx: &mut LayoutContext<'d>, id: BoxId) -> Option<&'d str> {
     let (node, style) = parts(cx, id)?;
     let style = cx.styles.get(style);
     match source(cx, id, node, style) {
-        Source::Alt(text) => Some(text),
-        Source::Natural(_) => None,
+        Source::Alt { text, .. } => Some(text),
+        Source::Natural { .. } => None,
     }
 }
 
@@ -92,23 +99,29 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let style = cx.styles.get(style_id);
     let base = space.containing_width;
     let pb = extras(style, base);
-    let mut constraints = Constraints::of(style, base, space.containing_height, pb);
-    if let Sizing::Exact(width) = space.sizing {
-        constraints.width = Some(clamp_px(width - pb.0).max(0.0));
-        (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
-    }
-    let fixed = constraints.width.is_some() && constraints.height.is_some();
-    let source = node.map_or(Source::Natural(Natural::default()), |n| {
+    let source = node.map_or(Source::loaded(Natural::default(), style), |n| {
         source(cx, id, n, style)
     });
-    let (content, alt) = match source {
-        Source::Alt(_) => {
+    let (content, alt, fixed) = match source {
+        Source::Alt { ratio, .. } => {
             let width = alt_width(cx, id, style, space, pb.0);
             let laid = alt::layout(cx, id, width);
-            let height = alt_height(style, space, pb.1, laid.height);
-            (Size { width, height }, Some(laid))
+            let height = alt_height(style, space, pb.1, laid.height, ratio.map(|r| width / r));
+            (Size { width, height }, Some(laid), false)
         }
-        Source::Natural(natural) => (used_size(natural, &constraints), None),
+        Source::Natural { natural, sizes } => {
+            let mut constraints = Constraints::of(style, sizes, base, space.containing_height, pb);
+            if let Sizing::Exact(width) = space.sizing {
+                constraints.width = Some(clamp_px(width - pb.0).max(0.0));
+                (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
+            }
+            // Sides quirks mode copied (`unloaded.rs`) do not fix the box:
+            // the image's arrival still resizes it.
+            let fixed = constraints.width.is_some()
+                && constraints.height.is_some()
+                && sizes == (style.width, style.height);
+            (used_size(natural, &constraints), None, fixed)
+        }
     };
     if let Some(node) = node
         && (alt.is_some() || (!fixed && cx.document.attribute(node, known::SRC).is_some()))
@@ -156,16 +169,18 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     }
 }
 
-/// Whether `id` is an inline image shown as its alt text, whose `width`
-/// and `height` therefore do not apply: intrinsic sizing must not apply
-/// them either.
+/// Whether `id` is an image whose own `width` does not apply: an unloaded
+/// inline one, or one whose `width` quirks mode took from its `height`
+/// (`unloaded.rs`). Intrinsic sizing must not apply it either.
 pub fn is_inline_alt_text(cx: &mut LayoutContext<'_>, id: BoxId) -> bool {
     let Some((node, style)) = parts(cx, id) else {
         return false;
     };
     let style = cx.styles.get(style);
-    let inline = style.float != Float::None || style.display.is_inline_level();
-    inline && matches!(source(cx, id, node, style), Source::Alt(_))
+    match source(cx, id, node, style) {
+        Source::Alt { .. } => style.display == Display::Inline,
+        Source::Natural { sizes, .. } => sizes.0 != style.width,
+    }
 }
 
 fn parts(cx: &LayoutContext<'_>, id: BoxId) -> Option<(NodeId, StyleId)> {
@@ -176,9 +191,24 @@ fn parts(cx: &LayoutContext<'_>, id: BoxId) -> Option<(NodeId, StyleId)> {
 /// What decides an image's size apart from CSS.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Source<'a> {
-    /// Unknown size, with alt text to show instead.
-    Alt(&'a str),
-    Natural(Natural),
+    /// Unknown size, with alt text to show instead, and the ratio its
+    /// `width` and `height` attributes give that box.
+    Alt { text: &'a str, ratio: Option<f32> },
+    /// A natural size (or an unloaded image's stand-in for one), and the
+    /// `width` and `height` the box is laid out with.
+    Natural {
+        natural: Natural,
+        sizes: (LengthAuto, LengthAuto),
+    },
+}
+
+impl Source<'_> {
+    fn loaded(natural: Natural, style: &ComputedStyle) -> Self {
+        Source::Natural {
+            natural,
+            sizes: (style.width, style.height),
+        }
+    }
 }
 
 fn source<'d>(
@@ -188,27 +218,15 @@ fn source<'d>(
     style: &ComputedStyle,
 ) -> Source<'d> {
     if let Some(size) = image_size(cx, id, node) {
-        return Source::Natural(Natural::of(size));
+        return Source::loaded(Natural::of(size), style);
     }
-    // A broken image's stand-in keeps no proportions: a `width` alone does
-    // not scale the icon's height.
-    let stand_in = |side: f32| {
-        Source::Natural(Natural {
-            ratio: None,
-            ..Natural::of(Size {
-                width: side,
-                height: side,
-            })
-        })
-    };
-    let document = cx.document;
-    let sized = document.quirks_mode == QuirksMode::Quirks
-        && style.width != LengthAuto::Auto
-        && style.height != LengthAuto::Auto;
-    match document.attribute(node, known::ALT) {
-        Some(alt) if !alt.is_empty() && !sized => Source::Alt(alt),
-        Some("") => stand_in(0.0),
-        _ => stand_in(ICON),
+    let unloaded = unloaded(cx.document, node, style);
+    match unloaded.shown {
+        Shown::Alt { text, ratio } => Source::Alt { text, ratio },
+        Shown::Box(natural) => Source::Natural {
+            natural,
+            sizes: (unloaded.width, unloaded.height),
+        },
     }
 }
 
@@ -233,6 +251,10 @@ fn image_size(cx: &mut LayoutContext<'_>, id: BoxId, node: NodeId) -> Option<Siz
     size
 }
 
+fn is_absolute(length: LengthAuto) -> bool {
+    matches!(length, LengthAuto::Length(length) if length.is_absolute())
+}
+
 /// Horizontal and vertical borders plus paddings.
 fn extras(style: &ComputedStyle, base: f32) -> (f32, f32) {
     let border = sizing::border(style);
@@ -244,8 +266,8 @@ fn extras(style: &ComputedStyle, base: f32) -> (f32, f32) {
 }
 
 /// The content width of an image shown as its alt text: a block-level
-/// one's as a block's; an inline one shrinks to fit its content in the
-/// available width.
+/// one's as a block's, as is a floated or inline-block one's with a
+/// `width`; any other shrinks to fit its content in the available width.
 fn alt_width(
     cx: &mut LayoutContext<'_>,
     id: BoxId,
@@ -253,7 +275,8 @@ fn alt_width(
     space: Space,
     horizontal_extras: f32,
 ) -> f32 {
-    if is_block_level(style) {
+    let keeps_width = style.display != Display::Inline && style.width != LengthAuto::Auto;
+    if is_block_level(style) || keeps_width {
         // Sized like a block whatever space it is laid out in: block layout
         // asks images to fit their content, which suits a loaded one.
         let block = Space {
@@ -271,11 +294,19 @@ fn alt_width(
 }
 
 /// The content height of an image shown as its alt text whose content is
-/// `content` high: a block-level one's `height` applies.
-fn alt_height(style: &ComputedStyle, space: Space, vertical_extras: f32, content: f32) -> f32 {
-    if !is_block_level(style) {
+/// `content` high: unless it is inline, its `height` applies, and with
+/// none, the attributes' ratio makes it at least `proportional` high.
+fn alt_height(
+    style: &ComputedStyle,
+    space: Space,
+    vertical_extras: f32,
+    content: f32,
+    proportional: Option<f32>,
+) -> f32 {
+    if style.display == Display::Inline {
         return content;
     }
+    let content = content.max(proportional.unwrap_or(0.0));
     let height = sizing::used_height(style, space.containing_height, vertical_extras, content);
     clamp_px(height - vertical_extras).max(0.0)
 }
