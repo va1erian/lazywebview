@@ -217,7 +217,9 @@ impl<'d> Emitter<'_, 'd> {
             (_, HEIGHT) if table_part && !value.is_empty() => {
                 self.length(&[P::Height], value, true, true);
             }
-            (DIV | P | H1 | H2 | H3 | H4 | H5 | H6, ALIGN) => self.text_align(value),
+            (DIV | P, ALIGN) => self.text_align(value),
+            // Headings take the value as written: `center`, not `-webkit-center`.
+            (H1 | H2 | H3 | H4 | H5 | H6, ALIGN) => self.css("text-align", value),
             (_, WIDTH) if replaced => self.length(&[P::Width], value, true, true),
             (_, HEIGHT) if replaced => self.length(&[P::Height], value, true, true),
             (_, ALIGN) if replaced => self.image_align(value),

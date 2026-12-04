@@ -145,6 +145,8 @@ fn legacy_presentational_attributes() {
     let link = dom.add(body, "a", &[("href", "x")]);
     let hidden = dom.add(body, "div", &[("hidden", "")]);
     let hr = dom.add(body, "hr", &[("noshade", ""), ("size", "1")]);
+    let heading = dom.add(body, "h2", &[("align", "center")]);
+    let block = dom.add(body, "div", &[("align", "center")]);
     let styles = dom.cascade(800.0);
     let style = |node| style_of(&styles, node);
     assert_eq!(style(body).inherited.color, rgb(0x33, 0x66, 0x99));
@@ -169,6 +171,8 @@ fn legacy_presentational_attributes() {
     assert_eq!(style(hr).border_width.bottom, 0.0);
     assert_eq!(style(hr).border_style.top, LineStyle::Solid);
     assert_eq!(style(hr).background_color, rgb(128, 128, 128));
+    assert_eq!(style(heading).inherited.text_align, TextAlign::Center);
+    assert_eq!(style(block).inherited.text_align, TextAlign::WebkitCenter);
 }
 
 #[test]
