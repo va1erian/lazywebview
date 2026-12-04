@@ -115,9 +115,10 @@ impl Items {
 
     /// Whether the items make a line box (CSS 2.1 §9.4.2): text other than
     /// white space that collapses, an atomic inline, a break, or an inline
-    /// box with horizontal margins, borders or paddings, percentages of
-    /// `base`. Floats make none.
-    pub fn make_a_line(&self, styles: &Styles, base: f32) -> bool {
+    /// box with horizontal borders or paddings, or margins outside quirks
+    /// mode (`inline-empty-margins-quirks`), percentages of `base`. Floats
+    /// make none.
+    pub fn make_a_line(&self, styles: &Styles, base: f32, quirks: bool) -> bool {
         self.items.iter().any(|item| {
             let style = styles.get(item.style);
             match item.kind {
@@ -127,22 +128,21 @@ impl Items {
                     !(collapse && text.chars().all(|c| c == ' '))
                 }
                 ItemKind::Atomic | ItemKind::Break | ItemKind::Newline => true,
-                ItemKind::Open | ItemKind::Close => has_inline_edges(style, base),
+                ItemKind::Open | ItemKind::Close => has_inline_edges(style, base, quirks),
                 ItemKind::Float => false,
             }
         })
     }
 }
 
-fn has_inline_edges(style: &ComputedStyle, base: f32) -> bool {
+fn has_inline_edges(style: &ComputedStyle, base: f32, quirks: bool) -> bool {
     let border = sizing::border(style);
     let padding = sizing::padding(style, base);
     let margin = |m| sizing::length_or_zero(m, base) != 0.0;
     [border.left, border.right, padding.left, padding.right]
         .into_iter()
         .any(|edge| edge != 0.0)
-        || margin(style.margin.left)
-        || margin(style.margin.right)
+        || !quirks && (margin(style.margin.left) || margin(style.margin.right))
 }
 
 /// How a `white-space` value treats spaces and line ends.

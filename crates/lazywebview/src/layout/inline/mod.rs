@@ -119,7 +119,8 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, container: BoxId) -> Intrins
 /// `width`, as when the lines are laid out.
 pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId, width: f32) -> bool {
     let prepared = take(cx, container);
-    let found = prepared.items.make_a_line(cx.styles, width);
+    let quirks = cx.document.quirks_mode == QuirksMode::Quirks;
+    let found = prepared.items.make_a_line(cx.styles, width, quirks);
     put_back(cx, prepared, container);
     found
 }
@@ -178,6 +179,7 @@ fn lay_out(
         root_face,
         quirks: cx.document.quirks_mode != QuirksMode::NoQuirks,
     };
+    let quirks = cx.document.quirks_mode == QuirksMode::Quirks;
     let emit_parts = emit::Parts {
         prepared,
         styles,
@@ -251,7 +253,7 @@ fn lay_out(
                 continue;
             }
         }
-        let empty = is_empty(&placed, &resolved.edges);
+        let empty = is_empty(&placed, &resolved.edges, quirks);
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
         placement.flat = breaker.is_flat();
@@ -310,13 +312,14 @@ fn first_line_indent(
 }
 
 /// Whether a line holds nothing that makes a line box: no text, atomic
-/// inline, break, or inline box with edges (CSS 2.1 §9.4.2).
-fn is_empty(placed: &[Placed], edges: &[BoxEdges]) -> bool {
+/// inline, break, or inline box with edges (CSS 2.1 §9.4.2). In quirks
+/// mode margins do not count (`inline-empty-margins-quirks`).
+fn is_empty(placed: &[Placed], edges: &[BoxEdges], quirks: bool) -> bool {
     placed.iter().all(|piece| match &piece.kind {
         Kind::Text(text) => text.is_empty(),
         Kind::Open { .. } | Kind::Close { .. } => {
             let edges = edges.get(piece.item as usize).copied().unwrap_or_default();
-            piece.width == 0.0
+            (quirks || piece.width == 0.0)
                 && edges.border.left == 0.0
                 && edges.border.right == 0.0
                 && edges.padding.left == 0.0
