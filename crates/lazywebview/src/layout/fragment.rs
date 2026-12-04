@@ -25,7 +25,9 @@
 //!   reports as the element's computed margins and paddings, as Chrome's
 //!   `getComputedStyle` does.
 //! - Text is one [`FragmentKind::Text`] per text node per line (more if a
-//!   track needs them; the dump merges those on one line). Its rectangle is
+//!   track needs them; the dump reports each one as a rectangle of its own,
+//!   cutting out the spaces Chrome gives fragments of their own, measured
+//!   through the host: see `dump::text_rects`). Its rectangle is
 //!   the glyphs' extent: as wide as the measured advance and
 //!   ascent + descent high, *not* the line height; its `baseline` is the
 //!   ascent. Collapsed-away white space produces no fragment.

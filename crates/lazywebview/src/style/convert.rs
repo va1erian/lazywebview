@@ -241,8 +241,7 @@ pub fn object_fit(keyword: K) -> Option<ObjectFit> {
     })
 }
 
-/// `vertical-align` keywords. `-webkit-baseline-middle` has no computed
-/// form here; `middle` is the nearest.
+/// `vertical-align` keywords.
 pub fn vertical_align(keyword: K) -> Option<super::computed::VerticalAlign> {
     use super::computed::VerticalAlign as V;
     Some(match keyword {
@@ -251,7 +250,8 @@ pub fn vertical_align(keyword: K) -> Option<super::computed::VerticalAlign> {
         K::Super => V::Super,
         K::TextTop => V::TextTop,
         K::TextBottom => V::TextBottom,
-        K::Middle | K::WebkitBaselineMiddle => V::Middle,
+        K::Middle => V::Middle,
+        K::WebkitBaselineMiddle => V::WebkitBaselineMiddle,
         K::Top => V::Top,
         K::Bottom => V::Bottom,
         _ => return None,

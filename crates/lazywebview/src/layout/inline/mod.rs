@@ -46,17 +46,8 @@ use super::fragment::{BoxEdges, Child};
 use super::tree::BoxId;
 use crate::dom::QuirksMode;
 use crate::geom::Point;
-use crate::limits::clamp_px;
+use crate::limits::{FRAGMENTS_PER_PIECE, clamp_px};
 use crate::style::{ComputedStyle, StyleId, TextAlign};
-
-/// Fragments one container's lines may hold, per piece, item and text byte
-/// of its content (a word cut anywhere makes a line per character): an
-/// inline box spanning many lines is cut once per line, so a hostile page
-/// nesting boxes deep around a long text could otherwise make depth × lines
-/// of them. Lines past the budget are laid out without the inline boxes
-/// open across them: their text and atomic inlines stay, undecorated, and
-/// those boxes no longer weigh on the lines' heights.
-const FRAGMENTS_PER_PIECE: usize = 8;
 
 /// C2's per-render memo: each container's prepared content, so intrinsic
 /// sizing and every layout of it share one measurement.
