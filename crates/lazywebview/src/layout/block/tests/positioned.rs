@@ -127,6 +127,36 @@ fn hostile_insets_stay_finite() {
 }
 
 #[test]
+fn a_fixed_box_inside_a_box_the_viewport_places_is_placed() {
+    let mut page = Page::new();
+    let outer = page.element(page.body, known::DIV, |s| {
+        s.position = Position::Absolute;
+        s.inset.top = px(100.0);
+        s.inset.left = px(10.0);
+        s.height = px(10.0);
+    });
+    let middle = page.element(outer, known::DIV, |s| {
+        s.position = Position::Fixed;
+        s.inset.top = px(300.0);
+        s.inset.left = px(300.0);
+        s.height = px(10.0);
+    });
+    let inner = page.element(middle, known::DIV, |s| {
+        s.position = Position::Fixed;
+        s.inset.top = px(400.0);
+        s.inset.left = px(20.0);
+        s.width = px(5.0);
+        s.height = px(5.0);
+    });
+    let laid = page.lay_out(800.0);
+    laid.assert_box(inner, [20.0, 400.0, 5.0, 5.0]);
+    assert_eq!(
+        laid.rect(middle).map(|r| [r[0], r[1]]),
+        Some([300.0, 300.0])
+    );
+}
+
+#[test]
 fn a_box_placed_further_up_keeps_its_place_in_tree_order() {
     let mut page = Page::new();
     let block = page.element(page.body, known::DIV, |s| s.position = Position::Relative);

@@ -180,12 +180,23 @@ fn relink(
             y: clamp_px(base.y + kid.offset.y),
         };
         let replaced = if cx.fragments.is_anchor(kid.fragment) {
-            place(cx, search, kid.fragment, at).map(|placed| Child {
-                offset: Point {
-                    x: clamp_px(placed.offset.x - base.x),
-                    y: clamp_px(placed.offset.y - base.y),
-                },
-                fragment: placed.fragment,
+            place(cx, search, kid.fragment, at).map(|placed| {
+                // The viewport's search is the last: the `fixed` boxes in
+                // a box it places are its to place too.
+                let inner = if search.own.is_none() && cx.fragments.holds_anchor(placed.fragment) {
+                    let kids = cx.fragments.kids(placed.fragment).to_vec();
+                    relink(cx, search, &kids, placed.offset)
+                } else {
+                    None
+                };
+                Child {
+                    offset: Point {
+                        x: clamp_px(placed.offset.x - base.x),
+                        y: clamp_px(placed.offset.y - base.y),
+                    },
+                    fragment: inner
+                        .map_or(placed.fragment, |kids| repush(cx, placed.fragment, &kids)),
+                }
             })
         } else {
             note_containing_block(cx, search, kid.fragment, at);
