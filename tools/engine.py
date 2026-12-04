@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from paths import OUT, REPO, variant
+from paths import OUT, REPO, modes_of, variant
 
 # The engine's share of a release binary (PLAN.md, "Budgets").
 SIZE_BUDGET = 2 * 1024 * 1024
@@ -64,7 +64,7 @@ def run_all(fixtures, widths, modes):
             error = f"timed out after {RENDER_TIMEOUT_S} s"
         Path(f"{stem}.error.txt").write_text(error, encoding="utf-8")
 
-    jobs = [(n, p, w, m) for n, p, _ in fixtures for w in widths for m in modes]
+    jobs = [(n, p, w, m) for n, p, _ in fixtures for w in widths for m in modes_of(p, modes)]
     with ThreadPoolExecutor() as pool:
         list(pool.map(one, jobs))
 

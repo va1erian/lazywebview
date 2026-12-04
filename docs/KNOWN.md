@@ -1,0 +1,102 @@
+# Known misses
+
+Every deviation from Chrome that is understood and not yet fixed, one line
+each: what, why, and the fixture that shows it. PLAN.md's P2 bar asks for this
+list; when a miss is fixed, delete its line in the same PR, and when a new one
+is found and left, add it. [TRIAGE.md](TRIAGE.md) has the reduced fixtures and
+suggested fixes of the first round; [WIN32UI-NEEDS.md](WIN32UI-NEEDS.md) has
+the host's side. Scores are fixed mode, 800 px (`lw.py list`).
+
+## Engine
+
+**Text**
+
+- Thai, Lao, Khmer, Burmese and other scripts written without spaces never
+  break inside a word: line breaking has no dictionary, only UAX #14 classes
+  (a break needs a space, a hyphen or an ideograph). No fixture yet.
+- No bidi algorithm: `dir=rtl` and `direction` set the line's direction and
+  the order of atomic inlines, but a run of right-to-left text inside left-to-
+  right text (or the reverse) is not reordered. `unicode-bidi` would cost
+  42.5 KiB (DECISIONS.md). `inline-rtl-inline-blocks` (layout 0.53, text 0.0:
+  the inline-blocks of an rtl line are placed from the left), `parse-entities-bidi`
+  (real mode only).
+- List bullets are drawn as glyphs of the font, not as shapes, so their size
+  and position follow the font and not Chrome's disc, circle and square. No
+  fixture.
+- `<br>` in quirks and limited-quirks mode: Chrome gives a `<br>` ending a line
+  whose content sits in child inlines no metrics and we do, so such lines are
+  2-6 px too tall. `inline-br-line-height-quirks` (0.44),
+  `inline-br-line-height-limited-quirks` (0.33).
+
+**Boxes and layout**
+
+- An inline that contains a block (`<a><img style="display:block"></a>`) gets
+  a strut piece, not a box that spans the anonymous block; empty inlines before
+  the block keep their strut height. `inline-box-around-block` (0.68),
+  `css-attribute-selectors-hacks` and `table-empty-cells` (an empty inline is
+  16 px tall, Chrome's is 0).
+- Collapsed table borders (`border-collapse: collapse`: conflict resolution and
+  the half-border outside the table) are in progress.
+  `table-cell-collapsed-margin-align` (0.56) tracks one corner of it.
+- `caption-side: bottom` is ignored: the caption is placed above the rows.
+  `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
+- `display: table-cell` inlines with text between or after them in a block:
+  Chrome wraps each run of cells in an anonymous table and lays the text on
+  its own line, we keep everything on one line.
+  `table-orphan-cells-text-between` (0.36).
+- `position: absolute` is laid out in flow, so a `left: -9999px` preheader
+  takes a line. `paint-hidden-preheader-variants` (0.5).
+- A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
+- An empty inline beside a float whose padding or margin is a percentage:
+  the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
+  `style` layer only, layout is right. `block-float-held-percent-edge`
+  (style 0.8).
+
+**Style**
+
+- `<img align=center>` / `align=middle` compute to `-webkit-baseline-middle`
+  and are aligned on the baseline plus half the x-height; we map them to
+  `middle`. `css-img-align-values`.
+- `font: caption` and the other system fonts, and the system colours
+  (`Canvas`, `CanvasText`, `LinkText`...), are not resolved against a dark
+  `color-scheme`: they keep their light values. No fixture.
+
+**Parser**
+
+- The contents of `<template>` are dropped by the parser, not kept as an inert
+  fragment. They never draw, so only a consumer of the DOM would notice. No
+  fixture.
+
+## Host and drawing
+
+- Chrome draws greyscale text; the host draws ClearType, so glyph edges
+  differ in every `pixel` and `ink` comparison.
+- Headless rendering (`lwv --png`, real mode) needs a desktop that is
+  drawing: on a locked session or behind a screen saver the capture is black
+  and is reported as an error. It also cuts a page wider than the screen,
+  since Windows paints only what is visible (WIN32UI-NEEDS.md, item 1).
+- Mixed corner radii draw flat arcs in win32ui until its `rounded_path` is
+  fixed; `paint/geometry.rs` works around it for cards (WIN32UI-NEEDS.md, item
+  11).
+
+## Harness
+
+- Chrome's text rectangles are per fragment, not per line, and `probe.js` keeps
+  them as they are: a preserved tab or newline, each bidi run and the visible
+  part of a `text-overflow: ellipsis` line are extra rectangles that the engine
+  (which merges per line, as DUMP.md says) never produces.
+  `inline-white-space-modes`, the `pre` text of `inline-wrapping`,
+  `inline-long-url-word-break` (text 0.89), `parse-entities-bidi`. Fixing it
+  changes recorded references, so it needs a decision (TRIAGE.md).
+- Fixed mode cannot match Chrome where Chrome shapes: emoji come from the
+  system emoji font whatever the font-family, so lines with emoji differ
+  (`parse-entities-nonlatin` 480 px, text 0.83); Arabic collapses into fewer
+  glyphs, so Arabic text lives in real-only fixtures (`lw-modes`, DUMP.md).
+  Combining marks and default ignorables are matched from a table measured in
+  Chrome; Indic marks that join their base keep an advance in Chrome and are
+  not in it.
+- Real mode is scored only on Windows with an awake desktop. `ink` has no
+  recorded entries yet, and `parse-entities-bidi` has none at all; the real
+  entries of `parse-entities-nonlatin` predate the split of its Arabic text, so
+  a real-mode `score --check` may report its `pixel` until someone runs
+  `score --update` (or lowers the entry by hand) on a drawing desktop.

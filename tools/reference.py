@@ -17,7 +17,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from paths import FONT, REPO, variant
+from paths import FONT, REPO, modes_of, variant
 
 CHROME = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -160,7 +160,7 @@ def capture_all(fixtures, widths, modes, firefox=False):
             f"{FONT} is missing (it is generated, not committed): "
             "python -I tools/makefont.py path/to/Ahem.ttf  (Ahem is in web-platform-tests, fonts/Ahem.ttf)"
         )
-    jobs = [(n, p, d, w, m) for n, p, d in fixtures for w in widths for m in modes]
+    jobs = [(n, p, d, w, m) for n, p, d in fixtures for w in widths for m in modes_of(p, modes)]
     for _, _, ref_dir in fixtures:
         ref_dir.mkdir(parents=True, exist_ok=True)
     failed = []

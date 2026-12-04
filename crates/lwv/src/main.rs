@@ -10,6 +10,7 @@
 //! defaults to the reference viewport's (`tools/reference.py`).
 
 mod real;
+mod zero_width;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -46,7 +47,10 @@ impl Host for FixedHost {
     }
 
     fn text_width(&mut self, _font: FontId, size: f32, text: &str) -> f32 {
-        text.chars().filter(|c| !zero_width(*c)).count() as f32 * size
+        text.chars()
+            .filter(|c| !zero_width::is_zero_width(*c))
+            .count() as f32
+            * size
     }
 
     fn image_size(&mut self, url: &str) -> Option<Size> {
@@ -55,14 +59,6 @@ impl Host for FixedHost {
             height: 1.0,
         })
     }
-}
-
-/// Code points a shaper gives no advance (Unicode's default ignorables that
-/// show up in mail, and controls).
-fn zero_width(c: char) -> bool {
-    matches!(c as u32,
-        0x00..=0x1F | 0x7F..=0x9F | 0xAD | 0x34F | 0x61C | 0x180B..=0x180F | 0x200B..=0x200F
-        | 0x202A..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF)
 }
 
 /// Renders per page in `bench`; its best is the gated figure.
