@@ -2,13 +2,39 @@ use super::*;
 use crate::css::MediaEnvironment;
 use crate::dom::{Attribute, Doctype, Document, Namespace, NodeId, QuirksMode, known};
 use crate::geom::{Edges, Point, Size};
-use crate::host::FontId;
+use crate::host::{FontId, FontMetrics, FontRequest, Host};
 use crate::layout::fragment::Child;
 use crate::layout::fragment::{BoxEdges, FragmentId};
 use crate::layout::tree::BoxId;
 use crate::layout::{FragmentKind, FragmentTree};
 use crate::style::computed::{LengthAuto, LengthPercentage};
 use crate::style::{Styles, cascade};
+
+/// Every code point one em wide, as the harness's fixed mode.
+pub(super) struct FixedHost;
+
+impl Host for FixedHost {
+    fn font(&mut self, _request: &FontRequest<'_>) -> FontId {
+        FontId(0)
+    }
+
+    fn font_metrics(&mut self, _font: FontId, size: f32) -> FontMetrics {
+        FontMetrics {
+            ascent: size * 0.8,
+            descent: size * 0.2,
+            line_gap: 0.0,
+            x_height: size * 0.5,
+        }
+    }
+
+    fn text_width(&mut self, _font: FontId, size: f32, text: &str) -> f32 {
+        text.chars().count() as f32 * size
+    }
+
+    fn image_size(&mut self, _url: &str) -> Option<Size> {
+        None
+    }
+}
 
 const VIEWPORT: Size = Size {
     width: 800.0,
@@ -182,6 +208,7 @@ fn harness_elements_are_left_out() {
         &page.document,
         &styles(&page.document),
         &FragmentTree::default(),
+        &mut FixedHost,
         VIEWPORT,
     );
     let root = dump.root.as_ref();
@@ -201,12 +228,13 @@ fn harness_elements_are_left_out() {
 }
 
 #[test]
-fn boxes_are_unions_of_fragments_and_text_lines_merge_per_line() {
+fn boxes_are_unions_of_fragments_and_text_rects_are_the_fragments() {
     let page = page();
     let dump = build(
         &page.document,
         &styles(&page.document),
         &fragments(&page),
+        &mut FixedHost,
         VIEWPORT,
     );
     let root = dump.root.as_ref();
@@ -222,7 +250,11 @@ fn boxes_are_unions_of_fragments_and_text_lines_merge_per_line() {
         kids.first(),
         Some(&Node::Text {
             text: "Hello world".to_owned(),
-            lines: vec![[8.0, 9.0, 50.0, 10.0], [8.0, 21.0, 20.0, 10.0]],
+            lines: vec![
+                [8.0, 9.0, 30.0, 10.0],
+                [38.0, 9.0, 20.0, 10.0],
+                [8.0, 21.0, 20.0, 10.0]
+            ],
         })
     );
     let Some(Node::Element { rect: hidden, .. }) = root.and_then(|r| find(r, "div")) else {
@@ -256,7 +288,13 @@ fn style_keys_are_chromes_and_absolute_margins_come_from_style() {
         let id = styles.push(style);
         styles.assign(node, id);
     }
-    let dump = build(&page.document, &styles, &fragments(&page), VIEWPORT);
+    let dump = build(
+        &page.document,
+        &styles,
+        &fragments(&page),
+        &mut FixedHost,
+        VIEWPORT,
+    );
     let root = dump.root.as_ref();
     let p = root.and_then(|r| find(r, "p"));
     let div = root.and_then(|r| find(r, "div"));
@@ -299,6 +337,7 @@ fn json_carries_viewport_doctype_and_quirks() {
         &page.document,
         &styles(&page.document),
         &FragmentTree::default(),
+        &mut FixedHost,
         VIEWPORT,
     );
     let json = dump.to_json();
@@ -323,6 +362,7 @@ fn a_dom_deeper_than_the_limit_is_cut() {
         &document,
         &styles(&document),
         &FragmentTree::default(),
+        &mut FixedHost,
         VIEWPORT,
     );
     let mut depth = 0;
@@ -334,3 +374,5 @@ fn a_dom_deeper_than_the_limit_is_cut() {
     assert_eq!(depth, crate::limits::MAX_DOM_DEPTH);
     assert!(dump.to_json().len() > 1000);
 }
+
+mod rect_tests;

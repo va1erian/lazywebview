@@ -171,7 +171,7 @@ impl<'a> Resolver<'a> {
         if !inline.is_empty() {
             parse_declarations_in(inline, self.mode, &mut buffers.inline);
         }
-        let mut winners = Winners::new();
+        let mut winners = Winners::new(&buffers.ua);
         winners.rules(&buffers.ua, false);
         for hint in &buffers.hints {
             winners.set(

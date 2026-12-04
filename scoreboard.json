@@ -383,6 +383,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "css-revert.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "css-revert.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "css-revert.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "css-revert.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "css-shorthands-units.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -647,6 +671,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-text-rects.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-text-rects.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-text-rects.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-text-rects.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-text-transform-spacing.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -699,49 +747,49 @@
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.4286
+  "text": 1.0
  },
  "inline-white-space-modes.480.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.5714
+  "text": 1.0
  },
  "inline-white-space-modes.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.4286
+  "text": 1.0
  },
  "inline-white-space-modes.800.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.5714
+  "text": 1.0
  },
  "inline-wrapping.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.8
+  "text": 1.0
  },
  "inline-wrapping.480.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.8
+  "text": 1.0
  },
  "inline-wrapping.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.8
+  "text": 1.0
  },
  "inline-wrapping.800.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
-  "text": 0.8
+  "text": 1.0
  },
  "m01.480.fixed": {
   "dom": 1.0,
@@ -891,7 +939,7 @@
   "dom": 1.0,
   "layout": 0.9933,
   "style": 1.0,
-  "text": 0.9649
+  "text": 1.0
  },
  "m07.480.real": {
   "dom": 1.0,
@@ -903,7 +951,7 @@
   "dom": 1.0,
   "layout": 0.9933,
   "style": 1.0,
-  "text": 0.9683
+  "text": 1.0
  },
  "m07.800.real": {
   "dom": 1.0,

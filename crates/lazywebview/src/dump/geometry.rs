@@ -1,29 +1,38 @@
 //! What the fragment tree says about each DOM node, gathered in one walk:
 //! an element's box (the union of its box fragments), its used edges (its
-//! first box fragment's), and a text node's line rectangles (its text
-//! fragments, merged per line box).
+//! first box fragment's), and a text node's rectangles (its text fragments,
+//! each line's split as `text_rects` says).
 
+use super::text_rects::{OpenLine, mark_wrapped_lines};
 use crate::dom::{Document, NodeId};
 use crate::geom::{Point, Rect, Size};
-use crate::layout::fragment::{BoxEdges, FragmentId};
+use crate::host::Host;
+use crate::layout::fragment::BoxEdges;
 use crate::layout::{FragmentKind, FragmentTree, Visit};
+use crate::style::Styles;
 
 /// Per-node geometry, indexed by [`NodeId`].
 pub struct Geometry {
     boxes: Vec<Option<Rect>>,
     edges: Vec<Option<BoxEdges>>,
-    /// The line box each rectangle is on, and the rectangle.
-    lines: Vec<Vec<(Option<FragmentId>, Rect)>>,
+    /// The rectangles of each text node, in document order.
+    lines: Vec<Vec<Rect>>,
 }
 
 impl Geometry {
-    pub fn gather(document: &Document, fragments: &FragmentTree) -> Self {
+    pub fn gather(
+        document: &Document,
+        styles: &Styles,
+        fragments: &FragmentTree,
+        host: &mut dyn Host,
+    ) -> Self {
         let mut geometry = Geometry {
             boxes: vec![None; document.len()],
             edges: vec![None; document.len()],
             lines: vec![Vec::new(); document.len()],
         };
-        let mut open_lines = Vec::new();
+        let mut open_lines: Vec<OpenLine> = Vec::new();
+        let mut wrapped = vec![false; fragments.len()];
         for visit in fragments.walk() {
             match visit {
                 Visit::Enter(id, origin) => {
@@ -31,20 +40,29 @@ impl Geometry {
                         continue;
                     };
                     let rect = at(origin, fragment.size);
+                    mark_wrapped_lines(fragments, id, &mut wrapped);
                     match (&fragment.kind, fragment.node) {
-                        (FragmentKind::Line { .. }, _) => open_lines.push(id),
+                        (FragmentKind::Line { forced_break, .. }, _) => {
+                            let soft_wrapped = wrapped.get(id.0 as usize).copied().unwrap_or(false);
+                            open_lines.push(OpenLine::new(id, rect, *forced_break, soft_wrapped));
+                        }
                         (FragmentKind::Box { edges, .. }, Some(node)) => {
                             geometry.add_box(node, rect, *edges);
                         }
-                        (FragmentKind::Text { .. }, Some(node)) => {
-                            geometry.add_line(node, open_lines.last().copied(), rect);
-                        }
+                        (FragmentKind::Text { .. }, Some(node)) => match open_lines.last_mut() {
+                            Some(line) => line.add_text(id, node, rect),
+                            None => geometry.add_text_rect(node, rect),
+                        },
                         _ => {}
                     }
                 }
                 Visit::Leave(id) => {
-                    if open_lines.last() == Some(&id) {
-                        open_lines.pop();
+                    if open_lines.last().is_some_and(|line| line.id() == id)
+                        && let Some(line) = open_lines.pop()
+                    {
+                        line.split(styles, fragments, host, &mut |node, rect| {
+                            geometry.add_text_rect(node, rect);
+                        });
                     }
                 }
             }
@@ -61,13 +79,9 @@ impl Geometry {
         }
     }
 
-    fn add_line(&mut self, node: NodeId, line: Option<FragmentId>, rect: Rect) {
-        let Some(lines) = self.lines.get_mut(node.index()) else {
-            return;
-        };
-        match lines.last_mut() {
-            Some((on, known)) if *on == line => *known = union(*known, rect),
-            _ => lines.push((line, rect)),
+    fn add_text_rect(&mut self, node: NodeId, rect: Rect) {
+        if let Some(lines) = self.lines.get_mut(node.index()) {
+            lines.push(rect);
         }
     }
 
@@ -81,11 +95,11 @@ impl Geometry {
         self.edges.get(node.index()).copied().flatten()
     }
 
-    /// One rectangle per line box the text node has glyphs on.
+    /// The rectangles `Range.getClientRects` gives for the text node.
     pub fn lines_of(&self, node: NodeId) -> Vec<[f32; 4]> {
         self.lines
             .get(node.index())
-            .map(|lines| lines.iter().map(|&(_, rect)| array(rect)).collect())
+            .map(|lines| lines.iter().copied().map(array).collect())
             .unwrap_or_default()
     }
 }
