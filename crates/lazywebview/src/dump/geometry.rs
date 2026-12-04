@@ -1,8 +1,8 @@
 //! What the fragment tree says about each DOM node, gathered in one walk:
 //! an element's box (its box fragments' bounds, as `getBoundingClientRect`
-//! takes them), its used edges (its
-//! first box fragment's), and a text node's rectangles (its text fragments,
-//! each line's split as `text_rects` says).
+//! takes them), its used edges (its first box fragment's), and a text
+//! node's rectangles (its text fragments, each line's split as `text_rects`
+//! says).
 
 use super::text_rects::{OpenLine, mark_wrapped_lines};
 use crate::dom::{Document, NodeId};
@@ -144,7 +144,7 @@ impl Bounds {
 }
 
 fn has_area(rect: Rect) -> bool {
-    rect.width != 0.0 && rect.height != 0.0
+    rect.width > 0.0 && rect.height > 0.0
 }
 
 fn at(origin: Point, size: Size) -> Rect {

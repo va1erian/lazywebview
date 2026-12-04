@@ -1,6 +1,7 @@
-//! `Range.getClientRects` for `pre-wrap` text, rendered end to end. Each
-//! expectation is what Chrome reports for the same page (fixture
-//! `inline-text-rects`); a character is 16 px wide and a line fits ten.
+//! `Range.getClientRects` for `pre-wrap` text and for spaces of no width,
+//! rendered end to end. Each expectation is what Chrome reports for the
+//! same page (fixture `inline-text-rects`, and the last test's own page);
+//! a character is 16 px wide and a line fits ten.
 
 use super::super::{Node, build_for_test};
 
