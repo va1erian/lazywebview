@@ -43,16 +43,13 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   border. No fixture.
 - `caption-side: bottom` is ignored: the caption is placed above the rows.
   `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
-- A positioned table cell places its absolute boxes before the table is
-  done with it: against the height its content gives it, not its row's, and
-  they then move with the content by its `vertical-align`
-  (`block-absolute-positioned-cell`, layout 0.80). The table's re-push of
-  the cell (`layout/table/place.rs`) would have to lay a positioned cell
-  out at its row's height and leave the links of its out-of-flow boxes
-  where block layout put them.
 - Only a block container (a block, a cell, a caption) can be a containing
-  block: in a positioned table or inline, the block containers right inside
-  it (its cells) stand in for it. No fixture.
+  block: in a positioned table, row or inline, the block containers right
+  inside it (its cells) stand in for it. Chrome places against the table's
+  padding box and the row's box (`block-absolute-positioned-table`, layout
+  0.85; `block-absolute-positioned-row`, 0.85). The table would have to
+  resolve the anchors itself, from `layout/table/place.rs`, with the table
+  and row as owners in `layout/block/containing.rs`.
 - An `overflow` clip between an absolute box and its containing block clips
   the box, which is linked where it was met in flow; Chrome does not clip
   it (paint takes the clip from the fragment tree). No fixture (fixed mode

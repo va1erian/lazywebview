@@ -19,7 +19,7 @@
 //! resolve percentages against the cell's content box.
 
 mod collapse;
-mod containing;
+pub(in crate::layout) mod containing;
 mod floats;
 mod flow;
 mod marker;

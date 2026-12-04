@@ -40,7 +40,7 @@ use crate::style::{Direction, Position, StyleId};
 
 /// Whether `id` places the `absolute` boxes in it: a positioned block
 /// container, or one standing in for a positioned box of another kind.
-pub(super) fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+pub(in crate::layout) fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
     let is_block_container = |id| {
         cx.boxes.get(id).is_some_and(|b| {
             matches!(
@@ -308,7 +308,11 @@ fn padding_box(
 }
 
 /// `fragment` pushed again with `kids`.
-fn repush(cx: &mut LayoutContext<'_>, fragment: FragmentId, kids: &[Child]) -> FragmentId {
+pub(in crate::layout) fn repush(
+    cx: &mut LayoutContext<'_>,
+    fragment: FragmentId,
+    kids: &[Child],
+) -> FragmentId {
     let Some(laid) = cx.fragments.get(fragment) else {
         return fragment;
     };

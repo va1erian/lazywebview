@@ -35,6 +35,7 @@ mod place;
 mod rows;
 #[cfg(test)]
 mod stand_in;
+mod still;
 #[cfg(test)]
 mod tests;
 mod width;
@@ -45,11 +46,12 @@ pub use fixup::fix_up;
 
 use self::columns::{Column, FixedColumn};
 use self::grid::Grid;
+use super::block::containing;
 use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::tree::{BoxId, BoxKind};
 use crate::geom::Edges;
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
-use crate::style::{BorderCollapse, BoxSizing, ComputedStyle, TableLayout};
+use crate::style::{BorderCollapse, BoxSizing, ComputedStyle, Position, TableLayout};
 
 /// C3's per-render memo: what each table computed before its width was
 /// known.
@@ -91,8 +93,9 @@ struct Prepared {
     /// The widest caption's min-content contribution: a table is never
     /// narrower (probed: a caption's long word widens the grid).
     caption_min: f32,
-    /// The cells whose content has a percentage height, which get the
-    /// sanctioned second layout once their rows are sized.
+    /// The cells whose content has a percentage height, or that are the
+    /// containing block of an absolute box, which get the sanctioned second
+    /// layout once their rows are sized.
     percent_content: Vec<bool>,
     /// The cells with an absolute `height`.
     fixed_cells: Vec<bool>,
@@ -222,7 +225,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
     let percent_content = grid
         .cells
         .iter()
-        .map(|c| has_percentage_heights(cx, c.id))
+        .map(|c| needs_row_height(cx, c.id))
         .collect();
     let fixed_cells = grid
         .cells
@@ -290,12 +293,16 @@ fn defined_widths(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<LengthAuto> {
     widths
 }
 
-/// Whether anything in `cell`'s formatting context has a percentage
-/// `height`, `min-height` or `max-height`. Nested tables are checked but
-/// not entered (their cells answer for themselves), so every box is visited
-/// by one cell only.
-fn has_percentage_heights(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
+/// Whether `cell` has to be laid out at its row's height: anything in its
+/// formatting context has a percentage `height`, `min-height` or
+/// `max-height`, or it is the containing block of an `absolute` box, which
+/// is placed against the cell's final padding box
+/// (`block-absolute-positioned-cell`). Nested tables are checked but not
+/// entered (their cells answer for themselves), so every box is visited by
+/// one cell only.
+fn needs_row_height(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
     let (styles, boxes) = (cx.styles, cx.boxes);
+    let places_boxes = containing::is_containing_block(cx, cell);
     let relative = |length: LengthAuto| matches!(length, LengthAuto::Length(l) if !l.is_absolute());
     let percent = |id: BoxId| {
         boxes.get(id).is_some_and(|b| {
@@ -303,6 +310,7 @@ fn has_percentage_heights(cx: &LayoutContext<'_>, cell: BoxId) -> bool {
             relative(style.height)
                 || relative(style.min_height)
                 || matches!(style.max_height, MaxSize::Length(l) if !l.is_absolute())
+                || (places_boxes && style.position == Position::Absolute)
         })
     };
     let mut pending: Vec<BoxId> = boxes.children(cell).collect();
