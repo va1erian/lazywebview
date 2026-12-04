@@ -1079,13 +1079,13 @@
  },
  "inline-box-around-empty-block.480.fixed": {
   "dom": 1.0,
-  "layout": 0.7857,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
  "inline-box-around-empty-block.800.fixed": {
   "dom": 1.0,
-  "layout": 0.7857,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -1291,6 +1291,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-empty-box-line-end.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-empty-box-line-end.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-empty-line-valign.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -1365,6 +1377,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-images-alt-inline-block-baseline.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-alt-inline-block-baseline.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-images-alt-wrap.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -1427,6 +1451,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-images-unloaded-block.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-unloaded-block.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-unloaded-percent-baseline.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-unloaded-percent-baseline.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-images-unloaded-percent-quirks.480.fixed": {
   "dom": 1.0,
   "layout": 0.9062,
@@ -1458,6 +1506,18 @@
   "text": 1.0
  },
  "inline-images-unloaded-ratio.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-unloaded-sized-baseline.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-unloaded-sized-baseline.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
@@ -3574,5 +3634,17 @@
   "pixel": 0.9891,
   "style": 1.0,
   "text": 0.7778
+ },
+ "tree-inline-cut-by-empty-block.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "tree-inline-cut-by-empty-block.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
  }
 }
