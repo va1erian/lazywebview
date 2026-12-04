@@ -115,11 +115,18 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             natural,
             sizes,
             fallback,
+            fills,
         } => {
             let mut constraints = Constraints::of(style, sizes, base, space.containing_height, pb);
             if let Sizing::Exact(width) = space.sizing {
                 constraints.width = Some(clamp_px(width - pb.0).max(0.0));
                 (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
+            } else if fills && constraints.width.is_none() {
+                let block = Space {
+                    sizing: Sizing::Stretch,
+                    ..space
+                };
+                constraints.width = Some(sizing::frame(cx, id, block).content_width());
             }
             // Sides quirks mode copied (`unloaded.rs`) do not fix the box:
             // the image's arrival still resizes it.
@@ -227,6 +234,10 @@ enum Source<'a> {
         natural: Natural,
         sizes: (LengthAuto, LengthAuto),
         fallback: Option<Fallback>,
+        /// A stand-in, which Chrome lays out as a block container: a
+        /// block-level one without a `width` is as wide as a block
+        /// (`inline-images-unloaded-block`).
+        fills: bool,
     },
 }
 
@@ -236,6 +247,7 @@ impl Source<'_> {
             natural,
             sizes: (style.width, style.height),
             fallback: None,
+            fills: false,
         }
     }
 }
@@ -255,7 +267,20 @@ fn source<'d>(
         Shown::Box { natural, fallback } => Source::Natural {
             natural,
             sizes: (unloaded.width, unloaded.height),
-            fallback,
+            fallback: Some(fallback),
+            fills: false,
+        },
+        Shown::StandIn { side } => Source::Natural {
+            natural: Natural {
+                ratio: None,
+                ..Natural::of(Size {
+                    width: side,
+                    height: side,
+                })
+            },
+            sizes: (unloaded.width, unloaded.height),
+            fallback: None,
+            fills: is_block_level(style),
         },
     }
 }

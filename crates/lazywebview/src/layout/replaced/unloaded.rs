@@ -35,7 +35,6 @@
 use super::ICON;
 use super::size::Natural;
 use crate::dom::{Document, NodeId, QuirksMode, known};
-use crate::geom::Size;
 use crate::limits::clamp_px;
 use crate::style::computed::{LengthAuto, MaxSize};
 use crate::style::{ComputedStyle, Display, attribute_ratio};
@@ -46,11 +45,15 @@ pub enum Shown<'a> {
     /// The alt text, in a box the attributes' ratio may give a height.
     Alt { text: &'a str, ratio: Option<f32> },
     /// An empty box, sized as a replaced element with this natural size,
-    /// and laid out as fallback content when that is what Chrome does.
+    /// and laid out as fallback content.
     Box {
         natural: Natural,
-        fallback: Option<Fallback>,
+        fallback: Fallback,
     },
+    /// The square that stands for an image without a size: the
+    /// broken-image icon, or nothing for `alt=""`. It keeps no proportions:
+    /// a `width` alone does not scale its height.
+    StandIn { side: f32 },
 }
 
 /// The fallback content of a sized image (see the module comment).
@@ -141,10 +144,10 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
                 height: Some(ratio.map_or(side, |ratio| side / ratio)),
                 ratio,
             },
-            fallback: Some(Fallback {
+            fallback: Fallback {
                 icon: !is_under(width, ICON_ROOM) && !is_under(height, ICON_ROOM),
                 by_ratio,
-            }),
+            },
         };
         return Unloaded {
             shown,
@@ -157,8 +160,8 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
     }
     let shown = match alt {
         Some(text) => Shown::Alt { text, ratio },
-        None if document.attribute(node, known::ALT).is_some() => stand_in(0.0),
-        None => stand_in(ICON),
+        None if document.attribute(node, known::ALT).is_some() => Shown::StandIn { side: 0.0 },
+        None => Shown::StandIn { side: ICON },
     };
     Unloaded {
         shown,
@@ -171,20 +174,4 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
 /// `auto` is not.
 fn is_under(length: LengthAuto, px: f32) -> bool {
     matches!(length, LengthAuto::Length(l) if l.is_absolute() && l.px < px)
-}
-
-/// The square that stands for the image: the broken-image icon, or nothing
-/// for `alt=""`. It keeps no proportions: a `width` alone does not scale
-/// its height.
-fn stand_in(side: f32) -> Shown<'static> {
-    Shown::Box {
-        natural: Natural {
-            ratio: None,
-            ..Natural::of(Size {
-                width: side,
-                height: side,
-            })
-        },
-        fallback: None,
-    }
 }
