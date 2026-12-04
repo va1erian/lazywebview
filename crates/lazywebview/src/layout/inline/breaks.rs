@@ -1,8 +1,9 @@
 //! Line-break opportunities (UAX #14), the seam P0-1's decision plugs into:
 //! the `unicode-linebreak` crate (`docs/DECISIONS.md`) yields
 //! `(byte offset, mandatory or allowed)`, tailored here to what Chrome
-//! does. Everything else in `inline/` sees only [`opportunities`] and
-//! [`breaks_between_letters`].
+//! does. Everything else in `inline/` sees only [`opportunities`] and the
+//! `word-break` helpers ([`breaks_between_letters`], [`keeps_together`],
+//! [`is_mark`]).
 //!
 //! The tailoring: between two printable ASCII characters Chrome does not
 //! ask ICU but reads its own table (Blink's `kAsciiLineBreakTable`), which
@@ -95,8 +96,8 @@ fn ends_line(c: char) -> bool {
 }
 
 /// Whether `before` and `after` are on either side of an atomic inline,
-/// with `after` able to start a line: not a line break or what attaches to
-/// the character before it.
+/// with `after` able to start a line: not a line break, a zero-width
+/// space, a mark or a joiner.
 fn beside_atomic(before: char, after: char) -> bool {
     (before == ATOMIC || after == ATOMIC)
         && !ends_line(after)
@@ -122,7 +123,7 @@ fn keeps(c: char) -> bool {
     c.is_alphanumeric() && break_property(u32::from(c)) != BreakClass::ComplexContext
 }
 
-/// Whether `c` is a combining mark (general category M), which
+/// Whether `c` is, approximately, a combining mark (general category M), which
 /// `word-break: keep-all` sees through: UAX #14's class CM without the
 /// controls and format characters (ZWNJ, bidi controls, tags) it also holds.
 pub fn is_mark(c: char) -> bool {
