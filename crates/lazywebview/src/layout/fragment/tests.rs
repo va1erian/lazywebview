@@ -123,7 +123,7 @@ fn text_round_trips_and_bad_ranges_read_empty() {
 #[test]
 fn walk_skips_anchors_and_parents_know_they_hold_one() {
     let mut tree = FragmentTree::default();
-    let anchor = tree.push_anchor(BoxId(1), StyleId(0));
+    let anchor = tree.push_anchor(BoxId(1), StyleId(0), false);
     let leaf = boxed(&mut tree, 10.0, 10.0, &[]);
     let middle = boxed(
         &mut tree,

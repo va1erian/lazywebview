@@ -113,6 +113,8 @@ pub struct Fragment {
     anchor: bool,
     /// Whether this fragment is an anchor or has one below it.
     holds_anchor: bool,
+    /// The same, counting only the anchors of `absolute` boxes.
+    holds_absolute: bool,
 }
 
 /// One step of [`FragmentTree::walk`].
@@ -154,12 +156,9 @@ impl FragmentTree {
         self.links
             .extend(kids.iter().filter(|kid| kid.fragment.0 < id));
         let end = u32::try_from(self.links.len()).unwrap_or(u32::MAX);
-        let holds_anchor = self
-            .links
-            .get(start as usize..end as usize)
-            .unwrap_or(&[])
-            .iter()
-            .any(|kid| self.holds_anchor(kid.fragment));
+        let linked = self.links.get(start as usize..end as usize).unwrap_or(&[]);
+        let holds_anchor = linked.iter().any(|kid| self.holds_anchor(kid.fragment));
+        let holds_absolute = linked.iter().any(|kid| self.holds_absolute(kid.fragment));
         let size = Size {
             width: clamp_px(size.width).max(0.0),
             height: clamp_px(size.height).max(0.0),
@@ -172,13 +171,15 @@ impl FragmentTree {
             kids: start..end,
             anchor: false,
             holds_anchor,
+            holds_absolute,
         });
         FragmentId(id)
     }
 
-    /// Adds the anchor of the out-of-flow box `layout_box` styled `style`:
-    /// an empty fragment that [`walk`](Self::walk) skips.
-    pub fn push_anchor(&mut self, layout_box: BoxId, style: StyleId) -> FragmentId {
+    /// Adds the anchor of the out-of-flow box `layout_box` styled `style`
+    /// (`fixed` or `absolute`): an empty fragment that [`walk`](Self::walk)
+    /// skips.
+    pub fn push_anchor(&mut self, layout_box: BoxId, style: StyleId, fixed: bool) -> FragmentId {
         let kind = FragmentKind::Box {
             layout_box,
             edges: BoxEdges::default(),
@@ -187,6 +188,7 @@ impl FragmentTree {
         if let Some(fragment) = self.fragments.get_mut(id.0 as usize) {
             fragment.anchor = true;
             fragment.holds_anchor = true;
+            fragment.holds_absolute = !fixed;
         }
         id
     }
@@ -199,6 +201,12 @@ impl FragmentTree {
     /// Whether `id` is an anchor or has one in its subtree.
     pub fn holds_anchor(&self, id: FragmentId) -> bool {
         self.get(id).is_some_and(|f| f.holds_anchor)
+    }
+
+    /// Whether `id` is the anchor of an `absolute` box or has one in its
+    /// subtree.
+    pub fn holds_absolute(&self, id: FragmentId) -> bool {
+        self.get(id).is_some_and(|f| f.holds_absolute)
     }
 
     /// Stores text for a [`FragmentKind::Text`].

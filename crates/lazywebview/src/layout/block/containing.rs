@@ -9,16 +9,25 @@
 //! cached per `Space`). So a box laid out in flow leaves an anchor, which
 //! travels up with the fragments it is in, and the containing block, once
 //! its own height is final, looks for the anchors below it ([`resolve`],
-//! [`place_in_viewport`]), lays their boxes out against its padding box,
-//! and links them as its own children.
+//! [`place_in_viewport`]) and lays their boxes out against its padding box.
 //!
-//! The search only enters subtrees that hold an anchor and stops at a
-//! nested containing block, which has claimed its own; the viewport's
-//! looks through those for `fixed` boxes only. Each fragment is visited by
-//! its nearest containing block and at most once more by the viewport's.
+//! Each placed box takes its anchor's place: the fragments between the
+//! containing block and the anchor are pushed again with it instead, so
+//! tree order (paint order, reading order) and the opacity and link of the
+//! boxes around it stay as in the document. A fragment that holds no anchor
+//! is never entered, and one whose anchors are all placed holds none any
+//! more, so each is searched by its containing block and only by the ones
+//! further up while an anchor below it is still waiting.
 //!
-//! A positioned box of another kind (a table, an inline) cannot place
-//! anything: the search passes through it to the next containing block up.
+//! The owner of an anchor is decided in the box tree ([`owner`]). A
+//! positioned box that is not a block container (a table, a row, an
+//! inline) cannot place anything: the block containers right inside it (its
+//! cells, say) stand in for it. An anchor that ended up outside its owner's
+//! fragment (a float released into an ancestor) is placed against the
+//! owner's fragment if the search met it, and the viewport places whatever
+//! is left, so no box is lost.
+
+use std::collections::HashMap;
 
 use super::positioned::{self, ContainingBlock};
 use super::sizing::Frame;
@@ -29,36 +38,62 @@ use crate::layout::tree::{BoxId, BoxKind};
 use crate::limits::clamp_px;
 use crate::style::{Direction, Position, StyleId};
 
-/// Which anchors a search claims.
-#[derive(Clone, Copy, PartialEq)]
-enum Claim {
-    /// A positioned box's: every `absolute` box below it.
-    Absolute,
-    /// The viewport's: `fixed` boxes anywhere, `absolute` ones outside
-    /// every positioned box.
-    Viewport,
-}
-
-/// An anchor a search claimed.
-struct Found {
-    /// The index of the searched box's child that holds it.
-    slot: usize,
-    /// Whether that child is the anchor itself.
-    direct: bool,
-    /// The static position, from the searched box's border box.
-    at: Point,
-    id: BoxId,
-}
-
-/// Whether the box `id`, laid out by this module's callers, places the
-/// `absolute` boxes in it: a positioned block container.
+/// Whether `id` places the `absolute` boxes in it: a positioned block
+/// container, or one standing in for a positioned box of another kind.
 pub(super) fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
-    cx.boxes.get(id).is_some_and(|b| {
-        matches!(
-            b.kind,
-            BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
-        ) && cx.styles.get(b.style).position != Position::Static
-    })
+    let is_block_container = |id| {
+        cx.boxes.get(id).is_some_and(|b| {
+            matches!(
+                b.kind,
+                BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
+            )
+        })
+    };
+    let positioned = |id| {
+        cx.boxes
+            .get(id)
+            .is_some_and(|b| cx.styles.get(b.style).position != Position::Static)
+    };
+    if !is_block_container(id) {
+        return false;
+    }
+    let mut at = Some(id);
+    while let Some(current) = at {
+        if positioned(current) {
+            return true;
+        }
+        at = cx.boxes.parent(current).filter(|&p| !is_block_container(p));
+    }
+    false
+}
+
+/// The box that places the out-of-flow box `id`: `None` for the viewport.
+fn owner(cx: &LayoutContext<'_>, id: BoxId) -> Option<BoxId> {
+    let fixed = cx
+        .boxes
+        .get(id)
+        .is_some_and(|b| cx.styles.get(b.style).position == Position::Fixed);
+    if fixed {
+        return None;
+    }
+    let mut at = cx.boxes.parent(id);
+    while let Some(current) = at {
+        if is_containing_block(cx, current) {
+            return Some(current);
+        }
+        at = cx.boxes.parent(current);
+    }
+    None
+}
+
+/// One containing block's search of its subtree.
+struct Search {
+    /// The box searching; `None` for the viewport.
+    own: Option<BoxId>,
+    block: ContainingBlock,
+    /// The containing blocks met on the way, for anchors that are not
+    /// below their owner's fragment.
+    seen: HashMap<BoxId, ContainingBlock>,
 }
 
 /// If the block container `id` is a containing block, places the
@@ -73,185 +108,199 @@ pub(super) fn resolve(
     kids: &mut Vec<Child>,
     start: usize,
 ) {
-    let holds = |kid: &Child| cx.fragments.holds_anchor(kid.fragment);
-    if !kids.get(start..).unwrap_or(&[]).iter().any(holds) || !is_containing_block(cx, id) {
+    let tail = kids.get(start..).unwrap_or(&[]);
+    if !tail
+        .iter()
+        .any(|kid| cx.fragments.holds_absolute(kid.fragment))
+        || !is_containing_block(cx, id)
+    {
         return;
     }
     let style = cx.boxes.get(id).map_or(StyleId(0), |b| b.style);
-    let block = ContainingBlock {
-        corner: Point {
-            x: frame.border.left,
-            y: frame.border.top,
-        },
-        size: Size {
-            width: clamp_px(size.width - frame.border.left - frame.border.right).max(0.0),
-            height: clamp_px(size.height - frame.border.top - frame.border.bottom).max(0.0),
-        },
-        rtl: cx.styles.get(style).inherited.direction == Direction::Rtl,
+    let mut search = Search {
+        own: Some(id),
+        block: padding_box(frame.border.left, frame.border.top, frame, size, cx, style),
+        seen: HashMap::new(),
     };
-    let found = search(cx, kids.get(start..).unwrap_or(&[]), Claim::Absolute, false);
-    splice(cx, &block, found, kids, start);
+    let tail = tail.to_vec();
+    if let Some(placed) = relink(cx, &mut search, &tail, Point::default()) {
+        kids.truncate(start);
+        kids.extend(placed);
+    }
 }
 
 /// Places the boxes whose containing block is the viewport, anchored
-/// anywhere under the root fragment `root`, and returns the root's link,
-/// its fragment pushed again with them as children if there are any.
+/// anywhere under the root fragment `root`, and any other box still
+/// waiting, and returns the root's link: its fragment pushed again if a
+/// box was placed.
 pub fn place_in_viewport(cx: &mut LayoutContext<'_>, root: Child) -> Child {
     if !cx.fragments.holds_anchor(root.fragment) {
         return root;
     }
-    let Some(fragment) = cx.fragments.get(root.fragment) else {
-        return root;
-    };
-    let (kind, node, style, size) = (
-        fragment.kind.clone(),
-        fragment.node,
-        fragment.style,
-        fragment.size,
-    );
-    let mut kids = cx.fragments.kids(root.fragment).to_vec();
-    let inside =
-        matches!(kind, FragmentKind::Box { layout_box, .. } if is_containing_block(cx, layout_box));
-    let found = search(cx, &kids, Claim::Viewport, inside);
-    if found.is_empty() {
-        return root;
-    }
-    let rtl = cx.styles.get(style).inherited.direction == Direction::Rtl;
-    let block = ContainingBlock {
-        corner: Point {
-            x: clamp_px(-root.offset.x),
-            y: clamp_px(-root.offset.y),
+    let style = cx
+        .fragments
+        .get(root.fragment)
+        .map_or(StyleId(0), |f| f.style);
+    let mut search = Search {
+        own: None,
+        block: ContainingBlock {
+            corner: Point {
+                x: clamp_px(-root.offset.x),
+                y: clamp_px(-root.offset.y),
+            },
+            size: cx.viewport,
+            rtl: cx.styles.get(style).inherited.direction == Direction::Rtl,
         },
-        size: cx.viewport,
-        rtl,
+        seen: HashMap::new(),
     };
-    splice(cx, &block, found, &mut kids, 0);
-    Child {
-        offset: root.offset,
-        fragment: cx.fragments.push(kind, node, style, size, &kids),
+    let kids = cx.fragments.kids(root.fragment).to_vec();
+    match relink(cx, &mut search, &kids, Point::default()) {
+        Some(kids) => Child {
+            offset: root.offset,
+            fragment: repush(cx, root.fragment, &kids),
+        },
+        None => root,
     }
 }
 
-/// What a search does with one fragment.
-enum Step {
-    /// An anchor it claims.
-    Take(BoxId),
-    /// Look inside; whether that is inside a containing block.
-    Enter(FragmentId, bool),
-    Skip,
-}
-
-/// The anchors under `kids` that `claim` takes, in tree order. `inside`:
-/// the searched box is itself a containing block, so the viewport's search
-/// takes only `fixed` boxes in it.
-fn search(cx: &LayoutContext<'_>, kids: &[Child], claim: Claim, inside: bool) -> Vec<Found> {
-    let mut found = Vec::new();
-    // Open fragments: id, border-box corner, next child, inside a
-    // containing block.
-    let mut open: Vec<(FragmentId, Point, usize, bool)> = Vec::new();
-    for (slot, kid) in kids.iter().enumerate() {
-        let mut step = visit(cx, kid.fragment, claim, inside);
-        let (mut at, mut direct) = (kid.offset, true);
-        loop {
-            match step {
-                Step::Take(id) => found.push(Found {
-                    slot,
-                    direct,
-                    at,
-                    id,
-                }),
-                Step::Enter(fragment, inside) => open.push((fragment, at, 0, inside)),
-                Step::Skip => {}
-            }
-            let Some((id, corner, next, inside)) = open.last_mut() else {
-                break;
+/// `kids` (offsets from a box whose border box is at `base` in the
+/// searching block's coordinates) with the anchors `search` places replaced
+/// by their boxes and the fragments holding them pushed again; `None` if
+/// nothing changed.
+fn relink(
+    cx: &mut LayoutContext<'_>,
+    search: &mut Search,
+    kids: &[Child],
+    base: Point,
+) -> Option<Vec<Child>> {
+    let mut relinked: Option<Vec<Child>> = None;
+    for (index, kid) in kids.iter().enumerate() {
+        let at = Point {
+            x: clamp_px(base.x + kid.offset.x),
+            y: clamp_px(base.y + kid.offset.y),
+        };
+        let replaced = if cx.fragments.is_anchor(kid.fragment) {
+            place(cx, search, kid.fragment, at).map(|placed| Child {
+                offset: Point {
+                    x: clamp_px(placed.offset.x - base.x),
+                    y: clamp_px(placed.offset.y - base.y),
+                },
+                fragment: placed.fragment,
+            })
+        } else {
+            note_containing_block(cx, search, kid.fragment, at);
+            let wanted = match search.own {
+                Some(_) => cx.fragments.holds_absolute(kid.fragment),
+                None => cx.fragments.holds_anchor(kid.fragment),
             };
-            match cx.fragments.kids(*id).get(*next) {
-                None => {
-                    open.pop();
-                    step = Step::Skip;
-                }
-                Some(child) => {
-                    *next += 1;
-                    at = Point {
-                        x: clamp_px(corner.x + child.offset.x),
-                        y: clamp_px(corner.y + child.offset.y),
-                    };
-                    direct = false;
-                    step = visit(cx, child.fragment, claim, *inside);
-                }
+            if wanted {
+                let inner = cx.fragments.kids(kid.fragment).to_vec();
+                relink(cx, search, &inner, at).map(|inner| Child {
+                    offset: kid.offset,
+                    fragment: repush(cx, kid.fragment, &inner),
+                })
+            } else {
+                None
             }
+        };
+        match (replaced, &mut relinked) {
+            (Some(child), Some(list)) => list.push(child),
+            (Some(child), None) => {
+                let mut list = kids.get(..index).unwrap_or(&[]).to_vec();
+                list.push(child);
+                relinked = Some(list);
+            }
+            (None, Some(list)) => list.push(*kid),
+            (None, None) => {}
         }
     }
-    found
+    relinked
 }
 
-/// What a search claiming `claim` does with `fragment`, `inside` a
-/// containing block or not. A nested containing block has claimed the
-/// `absolute` boxes in it, so only the viewport's search enters it.
-fn visit(cx: &LayoutContext<'_>, fragment: FragmentId, claim: Claim, inside: bool) -> Step {
-    let fragments = &cx.fragments;
-    if fragments.is_anchor(fragment) {
-        return takes(cx, fragment, claim, inside).map_or(Step::Skip, Step::Take);
-    }
-    if !fragments.holds_anchor(fragment) {
-        return Step::Skip;
-    }
-    let nested = matches!(
-        fragments.get(fragment).map(|f| &f.kind),
-        Some(FragmentKind::Box { layout_box, .. }) if is_containing_block(cx, *layout_box)
-    );
-    match claim {
-        Claim::Absolute if nested => Step::Skip,
-        _ => Step::Enter(fragment, inside || nested),
-    }
-}
-
-/// The out-of-flow box anchored by `anchor`, if `claim` takes it.
-fn takes(cx: &LayoutContext<'_>, anchor: FragmentId, claim: Claim, inside: bool) -> Option<BoxId> {
-    let fragment = cx.fragments.get(anchor)?;
-    let FragmentKind::Box { layout_box, .. } = fragment.kind else {
+/// Lays out the box anchored by `anchor` at `at` if `search` places it,
+/// and returns its link in the searching block's coordinates.
+fn place(
+    cx: &mut LayoutContext<'_>,
+    search: &Search,
+    anchor: FragmentId,
+    at: Point,
+) -> Option<Child> {
+    let id = match cx.fragments.get(anchor)?.kind {
+        FragmentKind::Box { layout_box, .. } => layout_box,
+        _ => return None,
+    };
+    let owner = owner(cx, id);
+    let block = if owner == search.own {
+        search.block
+    } else if let Some(seen) = owner.and_then(|owner| search.seen.get(&owner)) {
+        *seen
+    } else if search.own.is_none() {
+        search.block
+    } else {
         return None;
     };
-    let fixed = cx.styles.get(fragment.style).position == Position::Fixed;
-    let taken = match claim {
-        Claim::Absolute => !fixed,
-        Claim::Viewport => fixed || !inside,
-    };
-    taken.then_some(layout_box)
+    positioned::place(cx, id, &block, at)
 }
 
-/// Lays out the boxes `found` under `kids[start..]` in `block` and links
-/// each where its anchor was if that was one of `kids`, else right after
-/// the child holding it, so that tree order (which paint and the reading
-/// order follow) stays close to document order.
-fn splice(
-    cx: &mut LayoutContext<'_>,
-    block: &ContainingBlock,
-    found: Vec<Found>,
-    kids: &mut Vec<Child>,
-    start: usize,
+/// Remembers `fragment`, at `at`, if it is a containing block's.
+fn note_containing_block(
+    cx: &LayoutContext<'_>,
+    search: &mut Search,
+    fragment: FragmentId,
+    at: Point,
 ) {
-    if found.is_empty() {
+    let Some(laid) = cx.fragments.get(fragment) else {
+        return;
+    };
+    let FragmentKind::Box { layout_box, edges } = laid.kind else {
+        return;
+    };
+    if !is_containing_block(cx, layout_box) {
         return;
     }
-    let tail = kids.split_off(start.min(kids.len()));
-    let mut found = found.into_iter().peekable();
-    for (slot, kid) in tail.into_iter().enumerate() {
-        let mut kept = false;
-        while let Some(next) = found.next_if(|f| f.slot == slot) {
-            if !next.direct && !kept {
-                kids.push(kid);
-                kept = true;
-            }
-            if let Some(placed) = positioned::place(cx, next.id, block, next.at) {
-                kids.push(placed);
-            }
-            // The anchor itself is spent.
-            kept |= next.direct;
-        }
-        if !kept {
-            kids.push(kid);
-        }
+    let frame = Frame {
+        width: laid.size.width,
+        margin: edges.margin,
+        border: edges.border,
+        padding: edges.padding,
+    };
+    let block = padding_box(
+        clamp_px(at.x + edges.border.left),
+        clamp_px(at.y + edges.border.top),
+        &frame,
+        laid.size,
+        cx,
+        laid.style,
+    );
+    search.seen.insert(layout_box, block);
+}
+
+/// The padding box of a box sized `size` with `frame`'s borders, its corner
+/// at `x`, `y`.
+fn padding_box(
+    x: f32,
+    y: f32,
+    frame: &Frame,
+    size: Size,
+    cx: &LayoutContext<'_>,
+    style: StyleId,
+) -> ContainingBlock {
+    let border = frame.border;
+    ContainingBlock {
+        corner: Point { x, y },
+        size: Size {
+            width: clamp_px(size.width - border.left - border.right).max(0.0),
+            height: clamp_px(size.height - border.top - border.bottom).max(0.0),
+        },
+        rtl: cx.styles.get(style).inherited.direction == Direction::Rtl,
     }
+}
+
+/// `fragment` pushed again with `kids`.
+fn repush(cx: &mut LayoutContext<'_>, fragment: FragmentId, kids: &[Child]) -> FragmentId {
+    let Some(laid) = cx.fragments.get(fragment) else {
+        return fragment;
+    };
+    let (kind, node, style, size) = (laid.kind.clone(), laid.node, laid.style, laid.size);
+    cx.fragments.push(kind, node, style, size, kids)
 }

@@ -125,3 +125,32 @@ fn hostile_insets_stay_finite() {
         }
     });
 }
+
+#[test]
+fn a_box_placed_further_up_keeps_its_place_in_tree_order() {
+    let mut page = Page::new();
+    let block = page.element(page.body, known::DIV, |s| s.position = Position::Relative);
+    let wrapper = page.element(block, known::DIV, |_| {});
+    let absolute = page.element(wrapper, known::DIV, |s| {
+        s.position = Position::Absolute;
+        s.inset.top = px(0.0);
+        s.width = px(50.0);
+        s.height = px(50.0);
+    });
+    let relative = page.element(wrapper, known::DIV, |s| {
+        s.position = Position::Relative;
+        s.height = px(50.0);
+    });
+    let laid = page.lay_out(800.0);
+    laid.assert_box(absolute, [8.0, 8.0, 50.0, 50.0]);
+    let order: Vec<_> = laid
+        .fragments
+        .walk()
+        .filter_map(|visit| match visit {
+            Visit::Enter(id, _) => laid.fragments.get(id).and_then(|f| f.node),
+            Visit::Leave(_) => None,
+        })
+        .filter(|&node| node == absolute || node == relative)
+        .collect();
+    assert_eq!(order, [absolute, relative]);
+}

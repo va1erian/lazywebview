@@ -50,16 +50,13 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   the cell (`layout/table/place.rs`) would have to lay a positioned cell
   out at its row's height and leave the links of its out-of-flow boxes
   where block layout put them.
-- Only a positioned block container (a block, a cell, a caption) is a
-  containing block: a positioned table or inline is passed through, and
-  the absolute boxes in it are placed by the next positioned block up, or
-  the viewport. No fixture.
-- An absolute or fixed box is linked under its containing block
-  (`layout/block/containing.rs`), so paint gives it the opacity and the
-  link of that block, not those of the boxes between them in the document
-  (an `opacity` or an `<a>` between a positioned `div` and the absolute box
-  in it are lost). Paint would have to take them from the DOM ancestors
-  (`paint/scene.rs`). No fixture (fixed mode cannot see either).
+- Only a block container (a block, a cell, a caption) can be a containing
+  block: in a positioned table or inline, the block containers right inside
+  it (its cells) stand in for it. No fixture.
+- An `overflow` clip between an absolute box and its containing block clips
+  the box, which is linked where it was met in flow; Chrome does not clip
+  it (paint takes the clip from the fragment tree). No fixture (fixed mode
+  cannot see it).
 - `position: relative` is applied when the fragment tree is read (paint and
   dump), not in layout: nothing reads the shifted box from the fragments
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.

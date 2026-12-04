@@ -28,6 +28,7 @@ pub(super) fn is_out_of_flow(style: &ComputedStyle) -> bool {
 
 /// A containing block's padding box, with its corner in the coordinates of
 /// the border box of the fragment that will link the boxes placed in it.
+#[derive(Clone, Copy)]
 pub(super) struct ContainingBlock {
     pub corner: Point,
     pub size: Size,
@@ -112,6 +113,7 @@ pub(super) fn anchor(
     cursor: &Cursor,
     kids: &mut Vec<Child>,
 ) {
+    let fixed = cx.styles.get(style).position == Position::Fixed;
     let origin = container.frame.content_origin();
     // While the container's top is open its content box starts wherever
     // the margins collapsing into it put it, and so does the box.
@@ -125,7 +127,7 @@ pub(super) fn anchor(
             x: origin.x,
             y: clamp_px(origin.y + static_top),
         },
-        fragment: cx.fragments.push_anchor(id, style),
+        fragment: cx.fragments.push_anchor(id, style, fixed),
     });
 }
 
