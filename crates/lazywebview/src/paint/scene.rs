@@ -13,7 +13,7 @@ use crate::geom::{Color, Point, Rect, Size};
 use crate::layout::fragment::{BoxEdges, Fragment, FragmentId};
 use crate::layout::{FragmentKind, FragmentTree, Visit};
 use crate::limits::clamp_px;
-use crate::style::{ComputedStyle, Display, Float, Overflow, Styles};
+use crate::style::{ComputedStyle, Display, Float, Overflow, Position, Styles};
 
 /// How a fragment takes part in the painting order of CSS 2.1 appendix E.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +119,9 @@ pub(super) struct Node<'a> {
     /// rounded. Such a box is painted whole, like a float, so that one clip
     /// brackets everything inside it.
     pub clipped: bool,
+    /// A box with `position` other than `static`: painted whole, in the
+    /// layer of positioned boxes ([`super::context`]).
+    pub positioned: bool,
     /// The product of this box's and its ancestors' `opacity`.
     pub opacity: f32,
     /// The lines in effect over this node's content.
@@ -164,6 +167,9 @@ pub(super) struct Scene<'a> {
     pub page: Size,
     pub viewport: Size,
     pub nodes: Vec<Node<'a>>,
+    /// Whether any box is positioned, so that painting need not look for
+    /// them on a page with none.
+    pub has_positioned: bool,
     /// The node whose background is the canvas's ([`super::canvas`]).
     pub canvas_source: Option<usize>,
 }
@@ -184,6 +190,7 @@ impl<'a> Scene<'a> {
             page,
             viewport,
             canvas_source: super::canvas::source(document, &nodes),
+            has_positioned: nodes.iter().any(|node| node.positioned),
             nodes,
         }
     }
@@ -290,6 +297,7 @@ fn enter<'a>(
         end: 0,
         flow,
         clipped: false,
+        positioned: is_box && flow != Flow::Hidden && style.position != Position::Static,
         opacity,
         decoration,
         link,
@@ -323,7 +331,7 @@ fn collect<'a>(
     // The index of each open fragment's node (`None` for one that was not
     // recorded, so that every `Leave` still has its `Enter`).
     let mut open: Vec<Option<usize>> = Vec::new();
-    for visit in fragments.walk() {
+    for visit in super::relative::walk(fragments, styles) {
         match visit {
             Visit::Enter(id, origin) => {
                 let Some(fragment) = fragments.get(id) else {

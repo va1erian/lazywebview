@@ -1,15 +1,24 @@
-//! The painting order (CSS 2.1 appendix E, without `z-index` or
-//! positioning), over the nodes of the [`Scene`](super::scene::Scene).
+//! The painting order (CSS 2.1 appendix E), over the nodes of the
+//! [`Scene`](super::scene::Scene).
 //!
-//! The page and each *context* inside it is painted in three passes over
+//! The page and each *context* inside it is painted in five passes over
 //! its nodes:
 //!
+//! 0. positioned boxes with a negative `z-index`, each painted whole;
 //! 1. the decoration (background and border) of in-flow blocks, in tree
 //!    order, table parts in their layers;
 //! 2. floats, each painted whole;
 //! 3. inline content in tree order: the decoration of inline boxes, text and
 //!    its decorations, images, and inline-blocks and inline-tables, each
-//!    painted whole.
+//!    painted whole;
+//! 4. positioned boxes (`relative`, `absolute`, `fixed`), each painted
+//!    whole: `z-index: auto` and 0 in tree order, then the positive ones
+//!    by `z-index` (steps 8 and 9 of appendix E).
+//!
+//! A positioned box is a context whatever its `z-index`, and the positioned
+//! boxes inside it belong to it, not to the context around it. Chrome gives
+//! a `z-index: auto` box no context of its own, so a positioned descendant
+//! of one is ordered with the boxes outside it; here it stays inside.
 //!
 //! A float, an inline-block and a box whose content is clipped are painted
 //! *whole*: as a context of their own, all three passes over their subtree
@@ -24,7 +33,7 @@
 
 use super::own;
 use super::painter::Painter;
-use super::scene::Flow;
+use super::scene::{Flow, Scene};
 use super::{canvas, image, text};
 use crate::display_list::Item;
 use crate::limits::MAX_BOX_DEPTH;
@@ -35,9 +44,11 @@ const MAX_CONTEXT_DEPTH: usize = MAX_BOX_DEPTH + 1;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Pass {
+    Negative,
     Blocks,
     Floats,
     Inline,
+    Positioned,
 }
 
 /// A context being painted.
@@ -50,6 +61,11 @@ struct Context {
     clip_open: bool,
     /// The clip is empty, so everything inside it is cut away.
     hidden: bool,
+    /// The positioned boxes of this context, by `z-index` and then tree
+    /// order: node index and `z-index`.
+    layers: Vec<(usize, i32)>,
+    /// How many of `layers` are painted.
+    painted_layers: usize,
 }
 
 /// What a pass found at a node.
@@ -107,10 +123,16 @@ fn begin(painter: &mut Painter<'_>, index: usize) -> Option<Context> {
     }
     Some(Context {
         root: index,
-        pass: Pass::Blocks,
+        pass: Pass::Negative,
         cursor: index + 1,
         clip_open,
         hidden,
+        layers: if hidden {
+            Vec::new()
+        } else {
+            layers(painter.scene, index)
+        },
+        painted_layers: 0,
     })
 }
 
@@ -120,9 +142,11 @@ fn finish_pass(painter: &mut Painter<'_>, stack: &mut Vec<Context>) {
         return;
     };
     context.pass = match context.pass {
+        Pass::Negative => Pass::Blocks,
         Pass::Blocks => Pass::Floats,
         Pass::Floats => Pass::Inline,
-        Pass::Inline => {
+        Pass::Inline => Pass::Positioned,
+        Pass::Positioned => {
             if context.clip_open {
                 painter.push(Item::PopClip);
             }
@@ -137,6 +161,9 @@ fn finish_pass(painter: &mut Painter<'_>, stack: &mut Vec<Context>) {
 /// context (returned) or the pass is done (`None`).
 fn advance(painter: &mut Painter<'_>, context: &mut Context) -> Option<usize> {
     let scene = painter.scene;
+    if matches!(context.pass, Pass::Negative | Pass::Positioned) {
+        return next_layer(context);
+    }
     let end = if context.hidden {
         0
     } else {
@@ -149,6 +176,7 @@ fn advance(painter: &mut Painter<'_>, context: &mut Context) -> Option<usize> {
             Pass::Blocks => blocks(painter, index),
             Pass::Floats => floats(painter, index),
             Pass::Inline => inline(painter, index),
+            Pass::Negative | Pass::Positioned => return None,
         };
         let next = node.end.max(index + 1);
         match step {
@@ -163,10 +191,51 @@ fn advance(painter: &mut Painter<'_>, context: &mut Context) -> Option<usize> {
     None
 }
 
+/// The next positioned box of the pass, if it is of the pass's kind: the
+/// layers are sorted, so the negative ones come first.
+fn next_layer(context: &mut Context) -> Option<usize> {
+    let &(index, z) = context.layers.get(context.painted_layers)?;
+    if (z < 0) != (context.pass == Pass::Negative) {
+        return None;
+    }
+    context.painted_layers += 1;
+    Some(index)
+}
+
+/// The positioned boxes that belong to the context at `root`, sorted by
+/// `z-index` (stably, so by tree order within one). A context nested in it
+/// (a float, an inline-block, a clipped or a positioned box) keeps its own.
+fn layers(scene: &Scene<'_>, root: usize) -> Vec<(usize, i32)> {
+    let mut layers = Vec::new();
+    if !scene.has_positioned {
+        return layers;
+    }
+    let end = scene.node(root).map_or(0, |node| node.end);
+    let mut index = root + 1;
+    while index < end {
+        let Some(node) = scene.node(index) else {
+            break;
+        };
+        let next = node.end.max(index + 1);
+        if node.positioned {
+            layers.push((index, node.style.z_index.unwrap_or(0)));
+        }
+        let own_context = node.positioned
+            || matches!(node.flow, Flow::Hidden | Flow::Float | Flow::AtomicInline)
+            || (node.flow == Flow::Block && node.clipped);
+        index = if own_context { next } else { index + 1 };
+    }
+    layers.sort_by_key(|&(_, z)| z);
+    layers
+}
+
 fn blocks(painter: &mut Painter<'_>, index: usize) -> Step {
     let Some(node) = painter.scene.node(index) else {
         return Step::Skip;
     };
+    if node.positioned {
+        return Step::Skip;
+    }
     match node.flow {
         Flow::Block if node.clipped => Step::Nested,
         Flow::Block => {
@@ -183,6 +252,9 @@ fn floats(painter: &mut Painter<'_>, index: usize) -> Step {
     let Some(node) = painter.scene.node(index) else {
         return Step::Skip;
     };
+    if node.positioned {
+        return Step::Skip;
+    }
     match node.flow {
         Flow::Float => Step::Nested,
         Flow::Hidden | Flow::AtomicInline | Flow::Text => Step::Skip,
@@ -195,6 +267,9 @@ fn inline(painter: &mut Painter<'_>, index: usize) -> Step {
     let Some(node) = painter.scene.node(index) else {
         return Step::Skip;
     };
+    if node.positioned {
+        return Step::Skip;
+    }
     match node.flow {
         Flow::Hidden | Flow::Float => Step::Skip,
         Flow::AtomicInline => Step::Nested,

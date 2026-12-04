@@ -81,9 +81,15 @@ pub fn side_mut<T>(edges: &mut Edges<T>, side: usize) -> &mut T {
 /// Which side a four-sided longhand sets, 0 (top) to 3 (left).
 fn side(property: PropertyId) -> usize {
     match property {
-        P::MarginTop | P::PaddingTop | P::BorderTopStyle | P::BorderTopColor => 0,
-        P::MarginRight | P::PaddingRight | P::BorderRightStyle | P::BorderRightColor => 1,
-        P::MarginBottom | P::PaddingBottom | P::BorderBottomStyle | P::BorderBottomColor => 2,
+        P::MarginTop | P::PaddingTop | P::BorderTopStyle | P::BorderTopColor | P::Top => 0,
+        P::MarginRight | P::PaddingRight | P::BorderRightStyle | P::BorderRightColor | P::Right => {
+            1
+        }
+        P::MarginBottom
+        | P::PaddingBottom
+        | P::BorderBottomStyle
+        | P::BorderBottomColor
+        | P::Bottom => 2,
         _ => 3,
     }
 }
@@ -326,6 +332,22 @@ pub fn computed_value(
             );
         }
         P::ObjectFit => set(&mut style.object_fit, keyword.and_then(convert::object_fit)),
+        P::Top | P::Right | P::Bottom | P::Left => {
+            set(side_mut(&mut style.inset, side(property)), auto(length));
+        }
+        P::ZIndex => match (keyword, value) {
+            (Some(K::Auto), _) => style.z_index = None,
+            (_, Value::Number(z)) => style.z_index = Some(z.clamp(-1e9, 1e9) as i32),
+            _ => {}
+        },
+        P::TextOverflow => set(
+            &mut style.text_overflow,
+            keyword.and_then(convert::text_overflow),
+        ),
+        P::EmptyCells => set(
+            &mut inherited.empty_cells,
+            keyword.and_then(convert::empty_cells),
+        ),
         P::FontFamily | P::FontSize | P::FontWeight => {}
         P::BorderTopWidth | P::BorderRightWidth | P::BorderBottomWidth | P::BorderLeftWidth => {}
     }

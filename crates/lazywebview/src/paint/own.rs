@@ -72,7 +72,10 @@ pub(super) fn decorate(painter: &mut Painter<'_>, index: usize) {
     let Some(node) = scene.node(index) else {
         return;
     };
-    if node.style.inherited.visibility != Visibility::Visible || !has_decoration(node) {
+    if node.style.inherited.visibility != Visibility::Visible
+        || !has_decoration(node)
+        || table::is_hidden_empty_cell(scene, node)
+    {
         return;
     }
     let geometry = BoxGeometry::of(node);

@@ -8,7 +8,8 @@ use super::collapsed;
 use super::own::{decorate, is_table_part};
 use super::painter::Painter;
 use super::scene::{Node, Scene};
-use crate::style::{BorderCollapse, Display};
+use crate::dom::NodeData;
+use crate::style::{BorderCollapse, Display, EmptyCells, WhiteSpace};
 
 /// The layers, bottom first; each names the parts it paints.
 const LAYERS: [&[Display]; 5] = [
@@ -88,4 +89,40 @@ fn collapses(scene: &Scene<'_>, table: usize) -> bool {
         .node(table)
         .is_some_and(|node| node.style.inherited.border_collapse == BorderCollapse::Collapse)
         && parts(scene, table).any(|(_, part)| part.style.display == Display::TableCell)
+}
+
+/// Whether `empty-cells: hide` keeps the cell `node` from drawing its
+/// background and border: a cell with nothing to show in a table with
+/// separated borders (CSS 2.1 §17.6.1.1). Chrome counts an element as
+/// something, even an empty `span` or a `div` (`paint-empty-cells-hide`),
+/// and text unless it is white space that collapses.
+pub(super) fn is_hidden_empty_cell(scene: &Scene<'_>, node: &Node<'_>) -> bool {
+    let inherited = &node.style.inherited;
+    node.style.display == Display::TableCell
+        && inherited.empty_cells == EmptyCells::Hide
+        && inherited.border_collapse == BorderCollapse::Separate
+        && node.fragment.node.is_some_and(|cell| {
+            scene
+                .document
+                .children(cell)
+                .all(|child| !has_content(scene, child, inherited.white_space))
+        })
+}
+
+fn has_content(scene: &Scene<'_>, child: crate::dom::NodeId, white_space: WhiteSpace) -> bool {
+    match scene.document.node(child).map(|node| &node.data) {
+        Some(NodeData::Element(_)) => scene
+            .styles
+            .of(child)
+            .is_none_or(|style| scene.styles.get(style).display != Display::None),
+        Some(NodeData::Text(text)) => {
+            let preserved = match white_space {
+                WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::BreakSpaces => true,
+                WhiteSpace::PreLine => text.contains('\n'),
+                WhiteSpace::Normal | WhiteSpace::Nowrap => false,
+            };
+            preserved || text.chars().any(|c| !c.is_ascii_whitespace())
+        }
+        _ => false,
+    }
 }

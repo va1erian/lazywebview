@@ -33,7 +33,7 @@ impl Geometry {
         };
         let mut open_lines: Vec<OpenLine> = Vec::new();
         let mut wrapped = vec![false; fragments.len()];
-        for visit in fragments.walk() {
+        for visit in crate::paint::walk_with_relative_offsets(fragments, styles) {
             match visit {
                 Visit::Enter(id, origin) => {
                     let Some(fragment) = fragments.get(id) else {
