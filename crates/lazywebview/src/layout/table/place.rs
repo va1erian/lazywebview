@@ -1,7 +1,9 @@
 //! The table's fragments, children first: each cell re-pushed at its row
 //! height with its content moved for `vertical-align`, then rows, row
 //! groups, `<col>`/`<colgroup>` boxes and the table, every one of which the
-//! dump compares with Chrome's boxes.
+//! dump compares with Chrome's boxes. Each cell, row, row group and table
+//! that is a containing block places its `absolute` boxes as it is pushed,
+//! its geometry being final there.
 
 use std::ops::Range;
 

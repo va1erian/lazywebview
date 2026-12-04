@@ -24,10 +24,9 @@
 //! geometry is final (`layout/table/place.rs`), and so does a cell, whose
 //! final size only its table knows. A positioned inline cannot place
 //! anything: the block containers right inside it stand in for it. An
-//! anchor that ended up outside its owner's
-//! fragment (a float released into an ancestor) is placed against the
-//! owner's fragment if the search met it, and the viewport places whatever
-//! is left, so no box is lost.
+//! anchor that ended up outside its owner's fragment (a float released into
+//! an ancestor) is placed against the owner's fragment if the search met
+//! it, and the viewport places whatever is left, so no box is lost.
 
 use std::collections::HashMap;
 
@@ -43,7 +42,7 @@ use crate::style::{Direction, Position, StyleId};
 /// Whether `id` places the `absolute` boxes in it: a positioned block
 /// container, table, row group or row, or a block container standing in
 /// for a positioned inline.
-pub(in crate::layout) fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
     let kind = |id| cx.boxes.get(id).map(|b| b.kind);
     let positioned = |id| {
         cx.boxes
@@ -318,11 +317,7 @@ fn padding_box(
 }
 
 /// `fragment` pushed again with `kids`.
-pub(in crate::layout) fn repush(
-    cx: &mut LayoutContext<'_>,
-    fragment: FragmentId,
-    kids: &[Child],
-) -> FragmentId {
+fn repush(cx: &mut LayoutContext<'_>, fragment: FragmentId, kids: &[Child]) -> FragmentId {
     let Some(laid) = cx.fragments.get(fragment) else {
         return fragment;
     };

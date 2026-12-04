@@ -299,8 +299,8 @@ fn row_tops(rows: &[Row], first: f32, spacing: f32) -> Vec<f32> {
 }
 
 /// The one sanctioned second layout: a cell whose content has percentage
-/// heights is laid out again at its final height, which they resolve
-/// against. The context's memo and per-box cap bound it.
+/// heights that resolve against its row (`percent_content`) is laid out
+/// again at its final height. The context's memo and per-box cap bound it.
 #[allow(clippy::too_many_arguments)]
 fn second_pass(
     cx: &mut LayoutContext<'_>,
