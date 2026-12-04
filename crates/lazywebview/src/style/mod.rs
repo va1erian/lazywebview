@@ -40,6 +40,7 @@ mod test_dom;
 
 pub use computed::{BackgroundId, ComputedStyle, FontFamilyId};
 pub use keywords::*;
+pub(crate) use legacy::attribute_ratio;
 
 use crate::css::MediaEnvironment;
 use crate::css::value::Gradient;

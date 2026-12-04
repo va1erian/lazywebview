@@ -52,6 +52,19 @@ pub fn dimension(value: &str) -> Option<Dimension> {
     })
 }
 
+/// The ratio an element's `width` and `height` attributes give it: HTML's
+/// "map to the aspect-ratio property (using dimension rules)", which needs
+/// both to be lengths, not percentages. Chrome lays out a zero side as if
+/// there were no ratio (`inline-images-unloaded-ratio`), so that is `None`.
+pub fn attribute_ratio(width: &str, height: &str) -> Option<f32> {
+    match (dimension(width)?, dimension(height)?) {
+        (Dimension::Px(width), Dimension::Px(height)) if width > 0.0 && height > 0.0 => {
+            Some(width / height).filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+        }
+        _ => None,
+    }
+}
+
 /// "Rules for parsing non-negative integers".
 pub fn non_negative_integer(value: &str) -> Option<u32> {
     let text = value.trim_start_matches(is_space);
@@ -208,6 +221,18 @@ mod tests {
         assert_eq!(non_negative_integer("-4"), None);
         assert_eq!(integer("-4"), Some(-4));
         assert_eq!(integer(""), None);
+    }
+
+    #[test]
+    fn attribute_ratios_need_two_positive_lengths() {
+        assert_eq!(attribute_ratio("120", "60px"), Some(2.0));
+        assert_eq!(attribute_ratio("120", "60%"), None);
+        assert_eq!(attribute_ratio("0", "60"), None);
+        assert_eq!(attribute_ratio("120", "0"), None);
+        assert_eq!(attribute_ratio("120", ""), None);
+        let huge = "9".repeat(400);
+        assert_eq!(attribute_ratio(&huge, &huge), Some(1.0));
+        assert_eq!(attribute_ratio(&huge, "0.0000001"), None);
     }
 
     #[test]
