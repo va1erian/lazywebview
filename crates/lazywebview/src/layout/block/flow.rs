@@ -13,7 +13,9 @@ use super::collapse::{Above, Cursor, Placed, Strut};
 use super::floats::{self, release};
 use super::marker;
 use super::sizing::{self, Frame};
-use super::{children_containing_height, establishes_formatting_context, quirks_fill};
+use super::{
+    children_containing_height, establishes_formatting_context, is_quirky_container, quirks_fill,
+};
 use crate::geom::{Point, Size};
 use crate::layout::context::{Baselines, LayoutContext, Sizing, Space};
 use crate::layout::float::FloatContext;
@@ -31,9 +33,21 @@ pub(super) struct Container {
     pub x: f32,
     /// What percentage heights inside it resolve against.
     pub containing_height: Option<f32>,
+    /// The body or a table cell in quirks mode, whose edges drop quirky
+    /// margins ([`Strut`]).
+    pub quirky: bool,
 }
 
 impl Container {
+    /// The distance the margins below its last child make inside it.
+    pub fn end(&self, pending: Strut) -> f32 {
+        if self.quirky {
+            pending.without_quirky().resolve()
+        } else {
+            pending.resolve()
+        }
+    }
+
     /// The formatting-context top-left of its border box, when its content
     /// box's top is at `content_top`.
     pub fn corner(&self, content_top: f32) -> Point {
@@ -186,10 +200,8 @@ pub(super) fn leading_margins(cx: &LayoutContext<'_>, id: BoxId, base: f32) -> S
         if child_style.clear != Clear::None {
             break;
         }
-        strut = strut.join(Strut::of(sizing::length_or_zero(
-            child_style.margin.top,
-            base,
-        )));
+        let margin = sizing::length_or_zero(child_style.margin.top, base);
+        strut = strut.join(Strut::top(child_style, margin));
         parent = child;
     }
     strut
@@ -233,13 +245,14 @@ pub(super) fn in_flow(
             extras,
             fill,
         ),
+        quirky: is_quirky_container(cx, id),
         frame,
     };
     let start = kids.len();
     let mut cursor = if origin.y == 0.0 {
-        Cursor::open(above, frame.margin.top)
+        Cursor::open(above, Strut::top(style, frame.margin.top))
     } else {
-        let top = above.strut.join(Strut::of(frame.margin.top));
+        let top = above.strut.join(Strut::top(style, frame.margin.top));
         // Its border box is where the margins above resolve: the top of
         // the open containers around it.
         let border_top = above.resolved(top);
@@ -251,6 +264,9 @@ pub(super) fn in_flow(
         );
         Cursor::closed(clamp_px(border_top + origin.y), top)
     };
+    if container.quirky {
+        cursor.start_quirky();
+    }
     let baselines = content(cx, &container, &mut cursor, floats, kids);
     let baselines = marker::place(cx, &container, &mut cursor, floats, baselines, kids);
     let (height, placed) = finish(style, &container, parent.containing_height, &cursor, fill);
@@ -298,7 +314,7 @@ fn finish(
     let height_of = |content: f32| {
         sizing::used_height(style, containing_height, extras, content).max(fill.unwrap_or(0.0))
     };
-    let own_bottom = Strut::of(frame.margin.bottom);
+    let own_bottom = Strut::bottom(style, frame.margin.bottom);
     let bottom_closed = frame.border.bottom != 0.0 || frame.padding.bottom != 0.0;
     if cursor.is_open() {
         let height = height_of(0.0);
@@ -320,7 +336,7 @@ fn finish(
         (open_height, cursor.pending().join(own_bottom))
     } else {
         (
-            height_of(clamp_px(content + cursor.pending().resolve())),
+            height_of(clamp_px(content + container.end(cursor.pending()))),
             own_bottom,
         )
     };

@@ -128,7 +128,7 @@ pub(super) fn clearance(
     resolve_for(floats, container, cursor, kids);
     let above = cursor.above();
     let base = container.frame.content_width();
-    let own = Strut::of(top_margin(style, container)).join(leading_margins(cx, id, base));
+    let own = Strut::top(style, top_margin(style, container)).join(leading_margins(cx, id, base));
     let hypothetical = above.resolved(above.strut.join(own));
     let cleared = floats.clear(style.clear, hypothetical);
     (cleared > hypothetical).then_some(cleared)
@@ -155,7 +155,11 @@ pub(super) fn independent(
     let cleared = clearance(cx, id, style, cursor, floats, container, kids);
     let top = cleared.unwrap_or_else(|| {
         let above = cursor.above();
-        above.resolved(above.strut.join(Strut::of(top_margin(style, container))))
+        above.resolved(
+            above
+                .strut
+                .join(Strut::top(style, top_margin(style, container))),
+        )
     });
     let sizing = if matches!(kind, BoxKind::Table | BoxKind::Replaced) {
         Sizing::FitContent
@@ -175,12 +179,16 @@ pub(super) fn independent(
     let laid = cx.layout(id, space);
     // Moved down past floats, it is placed like a box with clearance.
     let y = if cleared.is_some() || y > top {
-        cursor.place_cleared(y, laid.size.height, Strut::of(laid.margin.bottom))
+        cursor.place_cleared(
+            y,
+            laid.size.height,
+            Strut::bottom(style, laid.margin.bottom),
+        )
     } else {
         cursor.place(Placed {
-            top: cursor.pending().join(Strut::of(laid.margin.top)),
+            top: cursor.pending().join(Strut::top(style, laid.margin.top)),
             height: laid.size.height,
-            bottom: Strut::of(laid.margin.bottom),
+            bottom: Strut::bottom(style, laid.margin.bottom),
             through: false,
         })
     };

@@ -111,10 +111,14 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         id,
         x: 0.0,
         containing_height,
+        quirky: is_quirky_container(cx, id),
         frame,
     };
     let mut floats = FloatContext::new(frame.content_width());
     let mut cursor = Cursor::closed(0.0, Default::default());
+    if container.quirky {
+        cursor.start_quirky();
+    }
     let mut kids = cx.block_cache.buffers.pop().unwrap_or_default();
     let baselines = flow::content(cx, &container, &mut cursor, &mut floats, &mut kids);
     let baselines = marker::place(
@@ -128,7 +132,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     // A formatting context root contains its children's margins and its
     // floats (§10.6.7).
     let content =
-        clamp_px(cursor.content_bottom() + cursor.pending().resolve()).max(floats.bottom());
+        clamp_px(cursor.content_bottom() + container.end(cursor.pending())).max(floats.bottom());
     let height = if cell {
         // A cell is as tall as its row (C3's second pass) and at least its
         // own `height`, which in a table is a minimum.
@@ -225,17 +229,28 @@ fn quirks_fill(
     if style.height != LengthAuto::Auto || style.float != Float::None {
         return None;
     }
-    let root = cx.boxes.root();
-    let is_body = || {
-        cx.boxes.parent(id) == root
-            && layout_box
-                .node
-                .and_then(|node| cx.document.element(node))
-                .is_some_and(|element| element.is_html(known::BODY))
-    };
-    if root != Some(id) && !is_body() {
+    if cx.boxes.root() != Some(id) && !is_body(cx, id) {
         return None;
     }
     let margins = frame.margin.top + frame.margin.bottom;
     containing_height.map(|height| clamp_px(height - margins).max(0.0))
+}
+
+/// Whether `id` is the body's box: the root's child for the `body` element.
+fn is_body(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+    cx.boxes.parent(id).is_some()
+        && cx.boxes.parent(id) == cx.boxes.root()
+        && cx
+            .boxes
+            .get(id)
+            .and_then(|b| b.node)
+            .and_then(|node| cx.document.element(node))
+            .is_some_and(|element| element.is_html(known::BODY))
+}
+
+/// Whether `id` drops quirky margins at its edges: in quirks mode, the body
+/// and table cells (Blink's `IsQuirkyContainer`).
+fn is_quirky_container(cx: &LayoutContext<'_>, id: BoxId) -> bool {
+    cx.document.quirks_mode == QuirksMode::Quirks
+        && (cx.boxes.get(id).map(|b| b.kind) == Some(BoxKind::TableCell) || is_body(cx, id))
 }

@@ -16,12 +16,24 @@
 //! context's (the coordinates floats and line boxes are placed in).
 
 use crate::limits::clamp_px;
+use crate::style::ComputedStyle;
 
 /// Adjoining margins not yet turned into a distance.
+///
+/// In quirks mode the UA's margins on `p`, headings and lists are quirky
+/// ([`ComputedStyle::margin_quirk`]): at the start of the body or of a
+/// table cell, through any boxes that collapse into it, they are dropped,
+/// and at a cell's end they do not count (Blink's `NGMarginStrut`,
+/// `block-quirks-margins`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Strut {
     positive: f32,
     negative: f32,
+    /// The largest quirky positive margin.
+    quirky: f32,
+    /// These margins are at the start of a quirky container: quirky ones
+    /// joining them are dropped.
+    quirky_start: bool,
 }
 
 impl Strut {
@@ -31,20 +43,68 @@ impl Strut {
         Strut {
             positive: margin.max(0.0),
             negative: margin.min(0.0),
+            ..Strut::default()
+        }
+    }
+
+    /// The top margin of a box styled `style`, `margin` px.
+    pub fn top(style: &ComputedStyle, margin: f32) -> Strut {
+        Strut::flagged(margin, style.margin_quirk[0])
+    }
+
+    /// The bottom margin of a box styled `style`, `margin` px.
+    pub fn bottom(style: &ComputedStyle, margin: f32) -> Strut {
+        Strut::flagged(margin, style.margin_quirk[1])
+    }
+
+    fn flagged(margin: f32, quirky: bool) -> Strut {
+        let strut = Strut::of(margin);
+        if !quirky {
+            return strut;
+        }
+        Strut {
+            positive: 0.0,
+            quirky: strut.positive,
+            ..strut
         }
     }
 
     /// These margins and `other`'s, collapsed together.
     pub fn join(self, other: Strut) -> Strut {
+        let quirky_start = self.quirky_start || other.quirky_start;
         Strut {
             positive: self.positive.max(other.positive),
             negative: self.negative.min(other.negative),
+            quirky: if quirky_start {
+                0.0
+            } else {
+                self.quirky.max(other.quirky)
+            },
+            quirky_start,
+        }
+    }
+
+    /// The same margins at the start of a quirky container.
+    pub fn at_quirky_start(self) -> Strut {
+        Strut {
+            quirky: 0.0,
+            quirky_start: true,
+            ..self
+        }
+    }
+
+    /// The same margins without the quirky ones: how they end a quirky
+    /// container.
+    pub fn without_quirky(self) -> Strut {
+        Strut {
+            quirky: 0.0,
+            ..self
         }
     }
 
     /// The distance the margins make.
     pub fn resolve(self) -> f32 {
-        clamp_px(self.positive + self.negative)
+        clamp_px(self.positive.max(self.quirky) + self.negative)
     }
 }
 
@@ -106,11 +166,11 @@ pub struct Placed {
 impl Cursor {
     /// A container whose top margin collapses with its children's: `above`
     /// is what was pending outside it, `margin` its own top margin.
-    pub fn open(above: Above, margin: f32) -> Cursor {
+    pub fn open(above: Above, margin: Strut) -> Cursor {
         Cursor {
             open: true,
             edge: above.edge,
-            pending: above.strut.join(Strut::of(margin)),
+            pending: above.strut.join(margin),
             bottom: 0.0,
             top: Strut::default(),
             pin: above.pin,
@@ -203,6 +263,12 @@ impl Cursor {
         y
     }
 
+    /// Starts the content of a quirky container (the body or a table
+    /// cell in quirks mode): quirky margins collapsing into its top go.
+    pub fn start_quirky(&mut self) {
+        self.pending = self.pending.at_quirky_start();
+    }
+
     /// Resolves the container's top margin where the margins pending now
     /// put it: what comes next no longer collapses through its top.
     pub fn close(&mut self) {
@@ -258,7 +324,7 @@ mod tests {
 
     #[test]
     fn an_open_top_hands_the_first_margin_to_the_parent() {
-        let mut cursor = Cursor::open(Above::default(), 20.0);
+        let mut cursor = Cursor::open(Above::default(), Strut::of(20.0));
         let child = Placed {
             top: cursor.above().strut.join(Strut::of(30.0)),
             height: 16.0,
@@ -298,6 +364,39 @@ mod tests {
         assert_eq!(cursor.place(next), 25.0);
     }
 
+    /// `block-quirks-margins`: an empty `p` and the next one start a cell
+    /// without their quirky margins, a set margin stays, and the last
+    /// one's bottom margin does not count at the cell's end.
+    #[test]
+    fn quirky_margins_go_at_a_quirky_containers_edges() {
+        let quirky = Strut::flagged(16.0, true);
+        let mut cell = Cursor::closed(0.0, Strut::default());
+        cell.start_quirky();
+        let empty = Placed {
+            top: cell.above().strut.join(quirky),
+            height: 0.0,
+            bottom: quirky,
+            through: true,
+        };
+        assert_eq!(cell.place(empty), 0.0);
+        let first = Placed {
+            top: cell.above().strut.join(quirky).join(Strut::of(4.0)),
+            height: 16.0,
+            bottom: quirky,
+            through: false,
+        };
+        assert_eq!(cell.place(first), 4.0);
+        let last = Placed {
+            top: cell.above().strut.join(quirky),
+            height: 16.0,
+            bottom: quirky,
+            through: false,
+        };
+        assert_eq!(cell.place(last), 36.0, "between boxes they count");
+        assert_eq!(cell.pending().resolve(), 16.0);
+        assert_eq!(cell.pending().without_quirky().resolve(), 0.0);
+    }
+
     /// Clearance absorbs the margins that collapse into a cleared box's
     /// top, its first child's included: both land on the cleared position.
     #[test]
@@ -308,7 +407,7 @@ mod tests {
             edge: 100.0,
             pin: Some(100.0),
         };
-        let mut cleared = Cursor::open(pin, 10.0);
+        let mut cleared = Cursor::open(pin, Strut::of(10.0));
         assert_eq!(cleared.position(), 100.0);
         let first = Placed {
             top: cleared.above().strut.join(Strut::of(20.0)),
