@@ -3,6 +3,7 @@
 
 use super::geometry::BoxGeometry;
 use super::painter::{Painter, faded};
+use super::table;
 use crate::display_list::{BorderStyle, Item};
 use crate::geom::{Color, Edges};
 use crate::style::LineStyle;
@@ -19,13 +20,15 @@ enum Side {
 ///
 /// Widths come from the fragment (`BoxEdges::border`), not the style: they
 /// are the same for an ordinary box, zero on the cut side of an inline box
-/// split over lines, and for a table with `border-collapse: collapse` they
-/// are what the table track decided this box draws, zero on a side that
-/// lost to its neighbour. Colours and styles are the box's own.
+/// split over lines. Colours and styles are the box's own. A collapsed
+/// table's and its cells' borders are drawn by [`super::collapsed`].
 pub(super) fn paint(painter: &mut Painter<'_>, index: usize, geometry: &BoxGeometry) {
     let Some(node) = painter.scene.node(index) else {
         return;
     };
+    if table::draws_collapsed_borders(painter.scene, index) {
+        return;
+    }
     let widths = node.edges().border;
     let style = node.style;
     let opacity = node.opacity;

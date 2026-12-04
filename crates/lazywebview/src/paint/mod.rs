@@ -34,6 +34,7 @@
 mod background;
 mod border;
 mod canvas;
+mod collapsed;
 mod context;
 mod geometry;
 mod gradient;
