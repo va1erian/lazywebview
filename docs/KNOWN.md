@@ -63,6 +63,11 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   with only `height="50%"` is 10 px high for us, 20 px in Chrome). The fix
   is `layout/table/`'s: give the cell's second pass a definite height only
   when its table, row or own `height` is not `auto`.
+- At a wrap opportunity, a box that opens there and holds content goes to
+  the next line whole, empty boxes inside it included; when the line has
+  room for its start edge, Chrome keeps that edge (and the empty boxes) on
+  the line and wraps only the content. No fixture (a review of
+  `inline-empty-box-line-end` found it; it predates that fix).
 - Under `white-space: pre-wrap`, a line ending in a word, its space and a
   padded inline holding only a space: Chrome hangs both spaces, so the
   word's space is a text rectangle of its own; we hang only the last

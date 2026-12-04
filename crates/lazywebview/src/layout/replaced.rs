@@ -118,10 +118,13 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             fills,
         } => {
             let mut constraints = Constraints::of(style, sizes, base, space.containing_height, pb);
+            // A stand-in's width is the container's, not the page's: the
+            // image's arrival still resizes it.
+            let filled = fills && constraints.width.is_none();
             if let Sizing::Exact(width) = space.sizing {
                 constraints.width = Some(clamp_px(width - pb.0).max(0.0));
                 (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
-            } else if fills && constraints.width.is_none() {
+            } else if filled {
                 let block = Space {
                     sizing: Sizing::Stretch,
                     ..space
@@ -130,7 +133,8 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             }
             // Sides quirks mode copied (`unloaded.rs`) do not fix the box:
             // the image's arrival still resizes it.
-            let fixed = constraints.width.is_some()
+            let fixed = !filled
+                && constraints.width.is_some()
                 && constraints.height.is_some()
                 && sizes == (style.width, style.height);
             let mut content = used_size(natural, &constraints);

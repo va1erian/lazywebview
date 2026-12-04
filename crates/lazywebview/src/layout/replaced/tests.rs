@@ -421,3 +421,21 @@ fn object_fit_contains_covers_and_centres() {
     let empty = object_fit(ObjectFit::Cover, content, Size::default());
     assert_eq!(empty, content);
 }
+
+/// A block-level stand-in is as wide as a block, a width that is not the
+/// page's: the image's arrival must still resize it
+/// (`inline-images-unloaded-block`).
+#[test]
+fn a_block_level_stand_in_fills_and_waits_for_its_image() {
+    let mut page = Page::new();
+    let body = page.body;
+    let alt = [(known::SRC, BROKEN), (known::ALT, "")];
+    let block = image(&mut page, body, &alt, |s| {
+        s.display = Display::Block;
+        s.height = px(10.0);
+    });
+    let laid = lay_out_images(&page, &[block], 784.0);
+    let sizes: Vec<_> = laid.iter().map(|(l, _)| size(l)).collect();
+    assert_eq!(sizes, [[784.0, 10.0]]);
+    assert!(laid.first().is_some_and(|&(_, depends)| depends));
+}
