@@ -5,8 +5,8 @@
 //! computed styles and the fragment tree, so no track touches the dump: an
 //! element is dumped with Chrome's spelling of its style, its box is the
 //! union of its fragments, a text node's rectangles are its text
-//! fragments (`text_rects.rs`), and elements carrying a `data-lw` attribute (the harness's
-//! own) are left out with their subtree.
+//! fragments (`text_rects.rs`), and elements carrying a `data-lw`
+//! attribute (the harness's own) are left out with their subtree.
 
 mod build;
 mod geometry;

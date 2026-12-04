@@ -7,11 +7,14 @@
 //! repeating a number. The corpus figures quoted come from the fourteen mails
 //! of PLAN.md and the micro-fixtures' Chrome references.
 
-/// Deepest element the HTML tree builder nests; a deeper start tag is
-/// inserted as a sibling at this depth instead. This is Chrome's
-/// `kMaximumHTMLParserDOMTreeDepth`, so the `dom` layer still matches Chrome
-/// on a page that hits it. The deepest mail (`m11`) is 72 elements deep,
-/// `table-nested-deep` 74.
+/// Most elements the HTML tree builder keeps open at once, so the deepest
+/// element of a document is this deep. A start tag that would open one more is
+/// inserted as a leaf beside the deepest open element (a child of its parent)
+/// and not opened, which keeps every scan of the stack of open elements
+/// bounded. This is Chrome's `kMaximumHTMLParserDOMTreeDepth`; Chrome opens
+/// the element and attaches it to its grandparent instead, so the `dom` layer
+/// matches Chrome up to the cap and no further. The deepest mail (`m11`) is 72
+/// elements deep, `table-nested-deep` 74.
 pub const MAX_DOM_DEPTH: usize = 512;
 
 /// Deepest box the box tree builder generates; content below it gets no box
@@ -46,6 +49,41 @@ pub const MAX_SELECTOR_COMPONENTS: usize = 64;
 /// `@supports`, `calc((((…))))`) a CSS parser descends into; deeper input is
 /// skipped as invalid. Real sheets nest two or three levels.
 pub const MAX_CSS_NESTING: usize = 32;
+
+/// Most attributes the tokenizer keeps from one tag; the rest are dropped.
+/// Chrome has no limit, but a duplicate attribute is found by a linear scan,
+/// so a tag with a hundred thousand of them would cost quadratic time. The
+/// busiest tag in the corpus has under 30. (The tokenizer's own
+/// `MAX_ATTRIBUTES` is to be replaced by this.)
+pub const MAX_ATTRIBUTES: usize = 1024;
+
+/// Most entries in the list of active formatting elements; the oldest go
+/// first. Chrome has no bound, but each push compares against every entry, so
+/// a page of `<b id=1><b id=2>…` would cost quadratic time. Real mail keeps a
+/// handful. (Replaces `MAX_FORMATTING_ENTRIES` in `html/tree/format.rs`.)
+pub const MAX_FORMATTING_ENTRIES: usize = 4096;
+
+/// Most bytes of attributes that reopening formatting elements may copy in one
+/// document; after that the reopened elements have none. Each of 100,000 nodes
+/// could otherwise carry a copy of one huge attribute, turning a megabyte of
+/// input into gigabytes. Mail attributes are tens of bytes. (Replaces
+/// `MAX_CLONED_ATTRIBUTE_BYTES` in `html/tree/format.rs`.)
+pub const MAX_CLONED_ATTRIBUTE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Most attributes an element may have to be compared with another for the
+/// "Noah's Ark" rule (three equal formatting elements keep only the newest
+/// two); an element with more is never equal to one. The comparison is
+/// quadratic in the attribute count and real formatting elements have a few.
+/// (Replaces `MAX_COMPARED_ATTRIBUTES` in `html/tree/format.rs`.)
+pub const MAX_COMPARED_ATTRIBUTES: usize = 32;
+
+/// Fragments one container's lines may hold, per piece, item and text byte of
+/// its content: an inline box spanning many lines is cut once per line, so a
+/// hostile page nesting boxes deep around a long text could otherwise make
+/// depth × lines of them. Lines past the budget are laid out without the
+/// inline boxes open across them. (Replaces `FRAGMENTS_PER_PIECE` in
+/// `layout/inline/mod.rs`.)
+pub const FRAGMENTS_PER_PIECE: usize = 8;
 
 /// Largest `colspan`; larger values are clamped. The HTML spec's limit, which
 /// Chrome follows.
@@ -86,6 +124,8 @@ pub const MAX_LAYOUTS_PER_BOX: usize = 4;
 // colspans must fit in a grid.
 const _: () = assert!(MAX_BOX_DEPTH < MAX_DOM_DEPTH);
 const _: () = assert!(MAX_TABLE_SLOTS >= MAX_COLSPAN as usize);
+// An element too big to compare must still be able to exist.
+const _: () = assert!(MAX_COMPARED_ATTRIBUTES < MAX_ATTRIBUTES);
 
 /// A length from the page, made safe for arithmetic: `NaN` becomes 0 and
 /// anything else is clamped to ±[`MAX_COORDINATE`].
