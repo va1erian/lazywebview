@@ -32,6 +32,10 @@
 //!   pass is a table cell whose content has percentage heights, laid out
 //!   again with `containing_height` once its row's height is known; the
 //!   cache and the cap bound even that.
+//! - Absolute and fixed boxes are not placed by their parent: block layout
+//!   leaves an anchor ([`FragmentTree::push_anchor`]) that any context
+//!   carries along with the fragment it is in, like any other child link,
+//!   and the containing block places the box once its own size is final.
 //! - A parent places its children: it chooses each child's offset when it
 //!   pushes its own fragment ([`fragment`](super::fragment) explains why).
 //!   Resolving a box's own width and horizontal margins from a [`Space`] is
@@ -180,7 +184,9 @@ pub struct LayoutContext<'a> {
     pub inline_cache: inline::Cache,
     pub table_cache: table::Cache,
     intrinsic: Vec<Option<IntrinsicWidths>>,
-    laid: Vec<Vec<(Space, Laid)>>,
+    /// Per box, its layouts so far: the space and the height it was forced
+    /// to, if any ([`layout_at_height`](Self::layout_at_height)).
+    laid: Vec<Vec<(Space, Option<f32>, Laid)>>,
     depth: usize,
 }
 
@@ -243,25 +249,41 @@ impl<'a> LayoutContext<'a> {
     /// equal space. Past [`MAX_LAYOUTS_PER_BOX`] distinct spaces, the most
     /// recent layout is returned: wrong for a pathological page, but bounded.
     pub fn layout(&mut self, id: BoxId, space: Space) -> Laid {
+        self.layout_memoised(id, space, None)
+    }
+
+    /// Lays the block container `id` out in `space` with its border box
+    /// `height` high whatever its content, clamped by its `min-height` and
+    /// `max-height`: an absolutely positioned box with `top` and `bottom`
+    /// and an `auto` height (§10.6.4). Memoised like [`layout`](Self::layout);
+    /// any other kind of box is laid out as `layout` would.
+    pub fn layout_at_height(&mut self, id: BoxId, space: Space, height: f32) -> Laid {
+        let is_block = self.boxes.get(id).map(|b| b.kind) == Some(BoxKind::Block);
+        let height = is_block.then(|| clamp_px(height).max(0.0));
+        self.layout_memoised(id, space, height)
+    }
+
+    fn layout_memoised(&mut self, id: BoxId, space: Space, height: Option<f32>) -> Laid {
         let space = space.sanitised();
         let cached = self.laid.get(id.index());
-        if let Some((_, laid)) = cached.and_then(|c| c.iter().find(|(s, _)| *s == space)) {
+        let equal = |(s, h, _): &&(Space, Option<f32>, Laid)| *s == space && *h == height;
+        if let Some((_, _, laid)) = cached.and_then(|c| c.iter().find(equal)) {
             return *laid;
         }
-        if let Some((_, laid)) = cached
+        if let Some((_, _, laid)) = cached
             .filter(|c| c.len() >= MAX_LAYOUTS_PER_BOX)
             .and_then(|c| c.last())
         {
             return *laid;
         }
-        let laid = self.dispatch(id, space);
+        let laid = self.dispatch(id, space, height);
         if let Some(entries) = self.laid.get_mut(id.index()) {
-            entries.push((space, laid));
+            entries.push((space, height, laid));
         }
         laid
     }
 
-    fn dispatch(&mut self, id: BoxId, space: Space) -> Laid {
+    fn dispatch(&mut self, id: BoxId, space: Space, height: Option<f32>) -> Laid {
         let kind = self.boxes.get(id).map(|b| b.kind);
         if kind.is_none() || self.depth >= 2 * MAX_BOX_DEPTH {
             return placeholder::empty(self, id);
@@ -269,7 +291,7 @@ impl<'a> LayoutContext<'a> {
         self.depth += 1;
         let laid = match kind {
             Some(BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption) => {
-                block::layout(self, id, space)
+                block::layout(self, id, space, height)
             }
             Some(BoxKind::Table) => table::layout(self, id, space),
             Some(BoxKind::Replaced) => replaced::layout(self, id, space),
@@ -308,12 +330,14 @@ impl<'a> LayoutContext<'a> {
                 sizing: Sizing::Stretch,
             },
         );
-        self.fragments.set_root(Child {
+        let root = Child {
             offset: crate::geom::Point {
                 x: laid.margin.left,
                 y: laid.margin.top,
             },
             fragment: laid.fragment,
-        });
+        };
+        let root = block::place_in_viewport(self, root);
+        self.fragments.set_root(root);
     }
 }

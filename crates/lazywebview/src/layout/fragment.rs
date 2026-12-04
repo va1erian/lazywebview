@@ -31,6 +31,14 @@
 //!   the glyphs' extent: as wide as the measured advance and
 //!   ascent + descent high, *not* the line height; its `baseline` is the
 //!   ascent. Collapsed-away white space produces no fragment.
+//!
+//! An absolutely positioned or fixed box leaves an *anchor* where it was met
+//! in flow ([`FragmentTree::push_anchor`]): an empty fragment whose link
+//! offset is the box's static position. The anchor travels with the
+//! subtree it is in, through caches and re-pushes, until the box's
+//! containing block, laid out, finds it and places the box (`block/`).
+//! [`FragmentTree::walk`] never enters an anchor, so nothing but layout
+//! sees one.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -101,6 +109,12 @@ pub struct Fragment {
     pub style: StyleId,
     pub size: Size,
     kids: Range<u32>,
+    /// An out-of-flow box's anchor ([`FragmentTree::push_anchor`]).
+    anchor: bool,
+    /// Whether this fragment is an anchor or has one below it.
+    holds_anchor: bool,
+    /// The same, counting only the anchors of `absolute` boxes.
+    holds_absolute: bool,
 }
 
 /// One step of [`FragmentTree::walk`].
@@ -142,6 +156,9 @@ impl FragmentTree {
         self.links
             .extend(kids.iter().filter(|kid| kid.fragment.0 < id));
         let end = u32::try_from(self.links.len()).unwrap_or(u32::MAX);
+        let linked = self.links.get(start as usize..end as usize).unwrap_or(&[]);
+        let holds_anchor = linked.iter().any(|kid| self.holds_anchor(kid.fragment));
+        let holds_absolute = linked.iter().any(|kid| self.holds_absolute(kid.fragment));
         let size = Size {
             width: clamp_px(size.width).max(0.0),
             height: clamp_px(size.height).max(0.0),
@@ -152,8 +169,44 @@ impl FragmentTree {
             style,
             size,
             kids: start..end,
+            anchor: false,
+            holds_anchor,
+            holds_absolute,
         });
         FragmentId(id)
+    }
+
+    /// Adds the anchor of the out-of-flow box `layout_box` styled `style`
+    /// (`fixed` or `absolute`): an empty fragment that [`walk`](Self::walk)
+    /// skips.
+    pub fn push_anchor(&mut self, layout_box: BoxId, style: StyleId, fixed: bool) -> FragmentId {
+        let kind = FragmentKind::Box {
+            layout_box,
+            edges: BoxEdges::default(),
+        };
+        let id = self.push(kind, None, style, Size::default(), &[]);
+        if let Some(fragment) = self.fragments.get_mut(id.0 as usize) {
+            fragment.anchor = true;
+            fragment.holds_anchor = true;
+            fragment.holds_absolute = !fixed;
+        }
+        id
+    }
+
+    /// Whether `id` is an anchor.
+    pub fn is_anchor(&self, id: FragmentId) -> bool {
+        self.get(id).is_some_and(|f| f.anchor)
+    }
+
+    /// Whether `id` is an anchor or has one in its subtree.
+    pub fn holds_anchor(&self, id: FragmentId) -> bool {
+        self.get(id).is_some_and(|f| f.holds_anchor)
+    }
+
+    /// Whether `id` is the anchor of an `absolute` box or has one in its
+    /// subtree.
+    pub fn holds_absolute(&self, id: FragmentId) -> bool {
+        self.get(id).is_some_and(|f| f.holds_absolute)
     }
 
     /// Stores text for a [`FragmentKind::Text`].
@@ -211,8 +264,8 @@ impl FragmentTree {
         self.image_dependencies.contains(&image)
     }
 
-    /// Every fragment reachable from the root, depth first in child order,
-    /// with page coordinates. Iterative; and since a buggy layout could
+    /// Every fragment reachable from the root but anchors, depth first in
+    /// child order, with page coordinates. Iterative; and since a buggy layout could
     /// link one fragment from several parents, the walk stops after as many
     /// visits as there are fragments, which a tree never exceeds.
     pub fn walk(&self) -> Walk<'_> {
@@ -269,6 +322,7 @@ impl Iterator for Walk<'_> {
             }
             let (id, origin, next) = self.stack.last_mut()?;
             match self.tree.kids(*id).get(*next) {
+                Some(child) if self.tree.is_anchor(child.fragment) => *next += 1,
                 Some(child) => {
                     *next += 1;
                     let at = Point {
