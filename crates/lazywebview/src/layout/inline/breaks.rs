@@ -1,16 +1,28 @@
 //! Line-break opportunities (UAX #14), the seam P0-1's decision plugs into:
 //! the `unicode-linebreak` crate (`docs/DECISIONS.md`) yields
 //! `(byte offset, mandatory or allowed)`, tailored here to what Chrome
-//! does. Everything else in `inline/` sees only [`opportunities`] and
-//! [`breaks_between_letters`].
+//! does. Everything else in `inline/` sees only [`opportunities`] and the
+//! `word-break` helpers ([`breaks_between_letters`], [`keeps_together`],
+//! [`is_mark`]).
 //!
 //! The tailoring: between two printable ASCII characters Chrome does not
 //! ask ICU but reads its own table (Blink's `kAsciiLineBreakTable`), which
 //! allows a break only after `-` and `?` and before an opening bracket.
 //! So a URL breaks after `with-` and `segments?` but never after `/`, where
 //! UAX #14 would (`inline-long-url-word-break`).
+//!
+//! Two more places where Chrome allows a break that UAX #14 forbids
+//! (`inline-break-space-before-punctuation`, `inline-break-around-atomics`):
+//! after a run of spaces or tabs, before whatever follows (Blink's
+//! `kAfterSpaceRun`, against LB13–LB17: `aaaa : b` and `( b` break after
+//! the space), and on both sides of an atomic inline's U+FFFC whatever its
+//! neighbour (no-break space, word joiner, `,` `.` `(` `)`), except before
+//! a space, tab or line break, which never start a line.
 
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
+
+/// What an atomic inline stands as in the text (`items.rs`).
+const ATOMIC: char = '\u{fffc}';
 
 /// Whether a line may or must break at an opportunity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,11 +48,21 @@ pub fn opportunities(text: &str) -> impl Iterator<Item = (usize, Break)> + '_ {
             let Some(before) = before else {
                 continue;
             };
-            let kind = match (ascii_printable(before), ascii_printable(c)) {
-                (Some(before), Some(after)) => {
-                    ascii_allows(before, after).then_some(BreakOpportunity::Allowed)
+            let kind = if found == Some(BreakOpportunity::Mandatory) {
+                found
+            } else if is_space(c) {
+                None
+            } else if is_space(before) {
+                (!ends_line(c)).then_some(BreakOpportunity::Allowed)
+            } else if beside_atomic(before, c) {
+                Some(BreakOpportunity::Allowed)
+            } else {
+                match (ascii_printable(before), ascii_printable(c)) {
+                    (Some(before), Some(after)) => {
+                        ascii_allows(before, after).then_some(BreakOpportunity::Allowed)
+                    }
+                    _ => found,
                 }
-                _ => found,
             };
             match kind {
                 Some(BreakOpportunity::Allowed) => return Some((offset, Break::Allowed)),
@@ -54,6 +76,60 @@ pub fn opportunities(text: &str) -> impl Iterator<Item = (usize, Break)> + '_ {
         done = true;
         Some((text.len(), Break::Mandatory))
     })
+}
+
+/// A space or tab: Blink breaks after a run of them, never before or
+/// inside one.
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t')
+}
+
+/// Whether `c` ends a line (a break before it is UAX #14's to decide).
+fn ends_line(c: char) -> bool {
+    matches!(
+        break_property(u32::from(c)),
+        BreakClass::Mandatory
+            | BreakClass::CarriageReturn
+            | BreakClass::LineFeed
+            | BreakClass::NextLine
+    )
+}
+
+/// Whether `before` and `after` are on either side of an atomic inline,
+/// with `after` able to start a line: not a line break, a zero-width
+/// space, a mark or a joiner.
+fn beside_atomic(before: char, after: char) -> bool {
+    (before == ATOMIC || after == ATOMIC)
+        && !ends_line(after)
+        && !matches!(
+            break_property(u32::from(after)),
+            BreakClass::ZeroWidthSpace | BreakClass::CombiningMark | BreakClass::ZeroWidthJoiner
+        )
+}
+
+/// Whether `word-break: keep-all` forbids the break between `before` and
+/// `after` (CSS Text 3 §5.2). Blink keeps two letters or digits together
+/// unless one is of a script broken by dictionary (`ComplexContext`), and
+/// judges a combining mark by the one character before it: the caller
+/// passes that as `before`. `is_alphanumeric` stands in, approximately,
+/// for the general categories L and N (it also takes a few symbols such as
+/// circled letters); emoji are neither, so `語😀` still breaks
+/// (`inline-break-keep-all`).
+pub fn keeps_together(before: char, after: char) -> bool {
+    keeps(before) && keeps(after)
+}
+
+fn keeps(c: char) -> bool {
+    c.is_alphanumeric() && break_property(u32::from(c)) != BreakClass::ComplexContext
+}
+
+/// Whether `c` is, approximately, a combining mark (general category M), which
+/// `word-break: keep-all` sees through: UAX #14's class CM without the
+/// controls and format characters (ZWNJ, bidi controls, tags) it also holds.
+pub fn is_mark(c: char) -> bool {
+    break_property(u32::from(c)) == BreakClass::CombiningMark
+        && !c.is_control()
+        && !matches!(c, '\u{61c}' | '\u{200c}'..='\u{206f}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Whether `word-break: break-all` adds a break between `before` and
@@ -157,6 +233,61 @@ mod tests {
         assert_eq!(allowed("\u{4e00}\u{4e00}\u{4e00}"), [3, 6]);
         // An atomic inline stands in as U+FFFC: breaks on both sides.
         assert_eq!(allowed("x\u{fffc}\u{fffc}y"), [1, 4, 7]);
+    }
+
+    #[test]
+    fn a_space_run_allows_a_break_before_anything() {
+        // `inline-break-space-before-punctuation`: UAX #14 forbids the
+        // break after these spaces (LB13, LB14, LB16); Chrome breaks.
+        for text in [
+            "ab : c", "ab ; c", "ab ! c", "ab ? c", "ab ) c", "ab / c", "ab , c",
+        ] {
+            assert_eq!(allowed(text), [3, 5], "{text}");
+        }
+        assert_eq!(allowed("ab ( c"), [3, 5]);
+        assert_eq!(allowed("ab  \t:"), [5]);
+        // A no-break space is not a space run.
+        assert_eq!(allowed("ab\u{a0}: c"), [6]);
+        assert_eq!(all("a \nb"), [(3, Break::Mandatory), (4, Break::Mandatory)]);
+    }
+
+    #[test]
+    fn an_atomic_inline_breaks_on_both_sides_whatever_its_neighbour() {
+        // `inline-atomic-nbsp-breaks`, `inline-break-around-atomics`.
+        assert_eq!(allowed("a\u{a0}\u{fffc}\u{a0}b"), [3, 6]);
+        assert_eq!(allowed("a\u{2060}\u{fffc}\u{2060}b"), [4, 7]);
+        assert_eq!(allowed("(\u{fffc}, x"), [1, 4, 6]);
+        assert_eq!(allowed("\u{fffc})."), [3]);
+    }
+
+    #[test]
+    fn an_atomic_inline_never_puts_a_space_or_newline_at_a_line_start() {
+        assert_eq!(allowed("\u{fffc} x"), [4]);
+        assert_eq!(allowed("\u{fffc}\t x"), [5]);
+        assert_eq!(allowed("\u{fffc}\u{301}x"), [5]);
+        assert_eq!(
+            all("\u{fffc}\nx"),
+            [(4, Break::Mandatory), (5, Break::Mandatory)]
+        );
+    }
+
+    #[test]
+    fn keep_all_keeps_letters_and_digits_together() {
+        // `inline-break-keep-all`.
+        assert!(keeps_together('\u{65e5}', '\u{672c}'));
+        assert!(keeps_together('\u{5b57}', 'a'));
+        assert!(keeps_together('c', '1'));
+        assert!(keeps_together('\u{30ab}', '\u{30fc}'));
+        assert!(keeps_together('\u{d55c}', '\u{ad6d}'));
+        assert!(!keeps_together('\u{8a9e}', '\u{1f600}'));
+        assert!(!keeps_together('\u{8a9e}', '\u{3001}'));
+        assert!(!keeps_together('\u{300d}', '\u{6f22}'));
+        // Thai is broken by dictionary, not kept whole.
+        assert!(!keeps_together('\u{e44}', '\u{e17}'));
+        assert!(is_mark('\u{301}'));
+        assert!(!is_mark('a'));
+        assert!(!is_mark('\u{200c}'));
+        assert!(!is_mark('\u{1}'));
     }
 
     #[test]
