@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use lazywebview::{
-    ColorScheme, DisplayList, DisplayListBuilder, RENDER_STACK_BYTES, RenderOptions, Size,
-};
+use lazywebview::{ColorScheme, DisplayList, RENDER_STACK_BYTES, RenderOptions};
 
 use crate::fonts::Fonts;
 use crate::images::{ImageStore, Wake};
@@ -113,18 +111,10 @@ fn run(
         let mut host = DirectWriteHost::with(Arc::clone(&job.fonts), Arc::clone(images));
         let mut options = RenderOptions::new(job.width, job.height);
         options.color_scheme = job.color_scheme;
-        // One malformed mail must not end rendering for every later one: a
-        // panic in the engine shows a blank page and the thread carries on.
-        let list = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            lazywebview::render(&job.html, &mut host, &options).list
-        }))
-        .unwrap_or_else(|_| {
-            DisplayListBuilder::new(Size {
-                width: job.width,
-                height: job.height,
-            })
-            .build()
-        });
+        // No `catch_unwind`: the shipped profile aborts on panic, so a guard
+        // would never run. The protection against a hostile mail is the
+        // engine's rule that it never panics (PLAN.md, "Hostile input").
+        let list = lazywebview::render(&job.html, &mut host, &options).list;
         let rendered = Rendered {
             generation: job.generation,
             list: Arc::new(list),

@@ -5,6 +5,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -29,9 +31,15 @@ def cargo(*args):
         raise SystemExit(f"cargo {' '.join(args)} failed")
 
 
+# The host draws into a window on the desktop, and windows that overlap
+# capture each other's pixels: one real-mode render at a time.
+DESKTOP = threading.Lock()
+
+
 def run_all(fixtures, widths, modes):
-    """Dumps every fixture variant into target/lw-out/. A variant the engine
-    cannot produce (or crashes on) simply has no dump and scores zero."""
+    """Dumps every fixture variant into target/lw-out/, and in real mode the
+    host's picture of it. A variant the engine cannot produce (or crashes on)
+    simply has no dump and scores zero."""
     cargo("build", "-q", "--release", "-p", "lwv")
     lwv = target_dir() / "release" / f"lwv{EXE}"
     OUT.mkdir(parents=True, exist_ok=True)
@@ -39,14 +47,18 @@ def run_all(fixtures, widths, modes):
     def one(job):
         name, path, width, mode = job
         stem = OUT / variant(name, width, mode)
-        out = Path(f"{stem}.json")
+        out, png = Path(f"{stem}.json"), Path(f"{stem}.png")
         out.unlink(missing_ok=True)
+        png.unlink(missing_ok=True)
+        # Real mode is also drawn by the host, which is what `pixel` scores.
+        picture = ["--png", png] if mode == "real" else []
         try:
-            done = subprocess.run(
-                [lwv, "dump", path, "--width", str(width), "--mode", mode,
-                 "--json", out, "--list", f"{stem}.list.txt"],
-                capture_output=True, text=True, timeout=RENDER_TIMEOUT_S,
-            )
+            with DESKTOP if mode == "real" else nullcontext():
+                done = subprocess.run(
+                    [lwv, "dump", path, "--width", str(width), "--mode", mode,
+                     "--json", out, "--list", f"{stem}.list.txt", *picture],
+                    capture_output=True, text=True, timeout=RENDER_TIMEOUT_S,
+                )
             error = done.stderr.strip() if done.returncode else ""
         except subprocess.TimeoutExpired:
             error = f"timed out after {RENDER_TIMEOUT_S} s"

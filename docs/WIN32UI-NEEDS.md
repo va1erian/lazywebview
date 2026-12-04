@@ -23,9 +23,13 @@ has no text or image calls, so it cannot serve.
 Workaround: `headless.rs` opens a borderless, no-activate tool window on a
 thread made DPI-unaware (so the scale is exactly 1.0), shows it at (0,0)
 (off-screen windows capture black), waits 120 ms and reads it with
-`Window::capture`. Cost: a window flashes on the desktop, it needs a desktop
-session (the tests skip without one), and the height is capped by the screen
-(`MAX_HEADLESS_HEIGHT`, 16000 px) rather than by memory.
+`Window::capture`. Windows paints only what is on the screen, so a page
+taller than the screen is painted and read one screen-high band at a time
+and the bands are joined (a tall page costs one settle delay per band).
+Cost: a window flashes on the desktop, and it needs a desktop that is
+drawing: on a locked session or behind a running screen saver the capture is
+black, which `render_to_image` reports as an error (the tests skip). The
+height is capped at `MAX_HEADLESS_HEIGHT` (16000 px), not by memory.
 
 ## 2. Text colour with alpha on a plain layout
 
@@ -121,3 +125,35 @@ system be reused.
 200 lines that other hosts would repeat; a `win32ui::imaging` module with
 `decode_rgba(&[u8], max_pixels) -> Result<RgbaImage>` and
 `encode_png(&RgbaImage) -> Result<Vec<u8>>` would remove it.
+
+## 11. Per-corner radii draw flat arcs (a bug)
+
+`Target::fill_rounded` and `stroke_rounded` and `push_clip_rounded`, when the
+four radii differ, build `rounded_path` (`sys/d2d/geometry.rs`). Its
+`add_arc` puts `D2D1_ARC_SEGMENT.size` to `radius * 2`, but Direct2D's `size`
+is the radii, not the diameters, while the arc's end points are `radius`
+from the corner. The corner is an arc of a circle twice as big through the
+same two points: flatter than asked (a 20 px corner measured as if it were
+about 24 px, and flat on the diagonal). Uniform corners use
+`CreateRoundedRectangleGeometry` and are exact. Fix: pass `radius_x` and
+`radius_y` as they are.
+
+Workaround: `paint/geometry.rs` draws mixed corners from its own cubic
+outline and clips them one corner at a time (see item 12); delete both when
+this is fixed.
+
+## 12. Clipping to a path, and filling one with a gradient
+
+```rust
+D2dCanvas::push_clip_path(&Path) -> Result<()>;
+D2dCanvas::fill_path_linear(&Path, &LinearGradient);
+```
+
+Why: `overflow: hidden` with different corner radii (`border-radius: 8px 8px
+0 0` on a card) needs a clip with that outline, and the gradient of a rounded
+box is a gradient inside one.
+
+Workaround: up to four `push_clip_rounded` layers, one per rounded corner,
+each a uniform-radius rectangle that reaches past the box on the other
+corners' sides (`clip_rounded`). Cost: a layer per rounded corner instead of
+one.

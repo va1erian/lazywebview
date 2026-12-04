@@ -29,9 +29,7 @@
 //! padding box, or whose corners are rounded, so a page costs a few clips,
 //! not one per box.
 //!
-//! What layout hands paint, and what is missing from the frozen interfaces,
-//! is in the pull request that added this module (natural image sizes above
-//! all: see [`Resources`]).
+//! Natural image sizes come from the [`Host`] through [`Resources`].
 
 mod background;
 mod border;
@@ -57,24 +55,26 @@ pub(crate) use painter::Resources;
 use crate::display_list::{DisplayList, DisplayListBuilder};
 use crate::dom::Document;
 use crate::geom::Size;
+use crate::host::Host;
 use crate::layout::FragmentTree;
+use crate::limits::clamp_px;
 use crate::style::{BackgroundId, BackgroundImage, Styles};
 use painter::Painter;
 use scene::Scene;
 
 /// The display list of a laid-out page in a viewport of `viewport` px.
 ///
-/// Natural image sizes are not available here (layout asked the host for
-/// them, and nothing carries them to paint), so a background or `object-fit`
-/// that depends on one is not drawn; [`paint_with`] is the entry that takes
-/// them.
+/// Natural image sizes, which a background's `auto`/`cover`/`contain` and
+/// `object-fit` other than `fill` need, are asked of `host`: the engine has
+/// no image code, and the host that sized the images for layout knows them.
 pub fn paint(
     document: &Document,
     styles: &Styles,
     fragments: &FragmentTree,
+    host: &mut dyn Host,
     viewport: Size,
 ) -> DisplayList {
-    let mut resources = StyleResources(styles);
+    let mut resources = HostResources { styles, host };
     paint_with(document, styles, fragments, &mut resources, viewport)
 }
 
@@ -95,15 +95,20 @@ pub(crate) fn paint_with(
     painter.list.build()
 }
 
-/// The styles' own background table, and no natural sizes.
-struct StyleResources<'a>(&'a Styles);
+/// The styles' own background table, and the host's image sizes.
+struct HostResources<'a> {
+    styles: &'a Styles,
+    host: &'a mut dyn Host,
+}
 
-impl Resources for StyleResources<'_> {
+impl Resources for HostResources<'_> {
     fn background(&self, id: BackgroundId) -> Option<&BackgroundImage> {
-        self.0.background(id)
+        self.styles.background(id)
     }
 
-    fn natural_size(&mut self, _url: &str) -> Option<Size> {
-        None
+    fn natural_size(&mut self, url: &str) -> Option<Size> {
+        let size = self.host.image_size(url)?;
+        let (width, height) = (clamp_px(size.width), clamp_px(size.height));
+        (width > 0.0 && height > 0.0).then_some(Size { width, height })
     }
 }

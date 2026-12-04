@@ -316,6 +316,18 @@ fn a_clip_with_no_area_hides_its_content_instead_of_showing_it() {
 }
 
 #[test]
+fn a_zero_width_clip_hides_its_text_though_its_line_is_empty_too() {
+    // `width: 0; height: 0; overflow: hidden`: the line box has the element's
+    // style and no width, so it must not stand in for the clip.
+    let mut page = TestPage::new();
+    let clipping = page.style(hidden);
+    let text = page.text(clipping, "zero");
+    let line = page.line(clipping, 0.0, false, &[at(0.0, 0.0, text)]);
+    let root = child_of(&mut page, clipping, (0.0, 0.0), line, 0.0);
+    assert_eq!(kinds(&page.list(root)), Vec::<&str>::new());
+}
+
+#[test]
 fn floated_and_inline_block_images_are_drawn() {
     for display in [Display::Block, Display::InlineBlock] {
         let mut page = TestPage::new();

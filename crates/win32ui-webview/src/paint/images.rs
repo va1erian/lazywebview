@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use lazywebview::{Point, Radii, Size};
 use win32ui::d2d::{D2dCanvas, ImageId, Interpolation, RectF};
 
-use super::geometry::{Scale, rounded};
+use super::geometry::{Scale, clip_rounded, pop_clips, rounded};
 use crate::images::ImageStore;
 use crate::limits::{MAX_TILES, MAX_UPLOADS_PER_FRAME, UPLOAD_BUDGET_BYTES};
 
@@ -175,13 +175,10 @@ pub(super) fn draw_tiles(
     if visible.0 >= visible.1 || area.width() <= 0.0 {
         return;
     }
-    let clip = rounded(area, radii);
-    let pushed = match clip {
-        Some(round) => canvas.push_clip_rounded(round).is_ok(),
-        None => false,
-    };
-    if !pushed {
+    let mut clips = rounded(area, radii).map_or(0, |round| clip_rounded(canvas, round));
+    if clips == 0 {
         canvas.push_clip(area);
+        clips = 1;
     }
     let (first_x, nx) = tile_range(origin.x, tile.width, (area.left, area.right), repeat.0);
     let (first_y, ny) = tile_range(origin.y, tile.height, visible, repeat.1);
@@ -203,7 +200,7 @@ pub(super) fn draw_tiles(
             }
         }
     }
-    let _ = canvas.pop_clip();
+    pop_clips(canvas, clips);
 }
 
 #[cfg(test)]
