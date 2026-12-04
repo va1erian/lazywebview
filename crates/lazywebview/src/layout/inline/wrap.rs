@@ -362,12 +362,16 @@ impl Breaker {
 }
 
 /// Removes the collapsible spaces at the end of the line in `out`
-/// (CSS Text 3 §4.1.2), through box ends and empty boxes, and returns the
+/// (CSS Text 3 §4.1.2), through box ends, empty boxes and the forced
+/// break ending it, and returns the
 /// width of the preserved spaces left hanging there.
 fn trim_end(cx: &Context<'_>, out: &mut [Placed]) -> f32 {
     for placed in out.iter_mut().rev() {
         let Kind::Text(text) = &mut placed.kind else {
-            if matches!(placed.kind, Kind::Open { .. } | Kind::Close { .. }) {
+            if matches!(
+                placed.kind,
+                Kind::Open { .. } | Kind::Close { .. } | Kind::Break | Kind::Newline
+            ) {
                 continue;
             }
             return 0.0;

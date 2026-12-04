@@ -269,11 +269,11 @@ fn lay_out(
             break;
         };
         spent = spent.saturating_add(placed.len());
-        indent = 0.0;
         let empty = is_empty(&placed, &resolved.edges);
         vertical.compute(&vertical_parts, &placed, empty);
         let (left, width) = placer.room;
-        let placement = align(style, &placed, prepared, line, width);
+        let placement = align(style, &placed, prepared, line, width, indent);
+        indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
         placer.out.push(Child {
             offset: Point { x: left, y },
@@ -331,18 +331,20 @@ fn is_empty(placed: &[Placed], edges: &[BoxEdges]) -> bool {
     })
 }
 
-/// Where the line's content starts in its box, and the justification.
+/// Where the line's content starts in its box (after `indent`, which
+/// `line.width` includes), and the justification.
 fn align(
     style: &ComputedStyle,
     placed: &[Placed],
     prepared: &Prepared,
     line: wrap::Line,
     width: f32,
+    indent: f32,
 ) -> emit::Placement {
     let free = clamp_px(width - line.width);
     let mut placement = emit::Placement {
         width,
-        start: 0.0,
+        start: indent,
         justify: 0.0,
         forced: line.forced,
     };
@@ -351,8 +353,8 @@ fn align(
         return placement;
     }
     match style.inherited.text_align {
-        TextAlign::Right | TextAlign::End | TextAlign::WebkitRight => placement.start = free,
-        TextAlign::Center | TextAlign::WebkitCenter => placement.start = free / 2.0,
+        TextAlign::Right | TextAlign::End | TextAlign::WebkitRight => placement.start += free,
+        TextAlign::Center | TextAlign::WebkitCenter => placement.start += free / 2.0,
         TextAlign::Justify if !line.last && !line.forced => {
             let separators = separators(placed, prepared, line.hang > 0.0);
             if separators > 0 {

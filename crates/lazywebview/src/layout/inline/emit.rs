@@ -7,7 +7,8 @@
 //! An inline box's piece is as high as its face's glyphs plus its vertical
 //! padding and borders, whatever the line height, as Chrome's
 //! `getBoundingClientRect` reports it; a `<br>` is a zero-width box of its
-//! face's height where the line's content ends.
+//! face's height where the line's content ends; a preserved newline an
+//! empty text fragment there.
 
 use super::Prepared;
 use super::items::{Face, Item};
@@ -63,6 +64,7 @@ pub fn line(
 ) -> FragmentId {
     let base = kids.len();
     let mut frames: Vec<Frame> = Vec::new();
+    let mut run: Option<Run> = None;
     let mut x = placement.start;
     for (index, piece) in placed.iter().enumerate() {
         let Some(item) = parts.prepared.items.items.get(piece.item as usize) else {
@@ -70,6 +72,34 @@ pub fn line(
         };
         let baseline = vertical.baselines.get(index).copied().unwrap_or(0.0);
         let parent = frames.last().map_or(Point::default(), |f| f.origin);
+        if let Kind::Text(text) = &piece.kind {
+            let string = parts.prepared.items.text(text);
+            let separators = string.chars().filter(|&c| is_separator(c)).count();
+            let width = clamp_px(piece.width + placement.justify * separators as f32);
+            let tab = string == "	";
+            match &mut run {
+                Some(known) if known.extends(piece.item, text.start) && !tab => {
+                    known.text.end = text.end;
+                    known.width = clamp_px(known.width + width);
+                }
+                _ => {
+                    flush(cx, parts, run.take(), placement.justify, parent, kids);
+                    run = Some(Run {
+                        item: piece.item,
+                        text: text.clone(),
+                        at: Point {
+                            x,
+                            y: clamp_px(baseline - item.face.ascent),
+                        },
+                        width,
+                        tab,
+                    });
+                }
+            }
+            x = clamp_px(x + width);
+            continue;
+        }
+        flush(cx, parts, run.take(), placement.justify, parent, kids);
         match &piece.kind {
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
@@ -78,7 +108,9 @@ pub fn line(
                     item: piece.item,
                     origin: Point {
                         x: clamp_px(x + margin),
-                        y: clamp_px(baseline - item.face.ascent - edges.padding.top - edges.border.top),
+                        y: clamp_px(
+                            baseline - item.face.ascent - edges.padding.top - edges.border.top,
+                        ),
                     },
                     kids: kids.len(),
                     edge: *edge,
@@ -99,20 +131,6 @@ pub fn line(
                 let outer = frames.last().map_or(Point::default(), |f| f.origin);
                 kids.push(child(frame.origin, outer, fragment));
             }
-            Kind::Text(text) => {
-                let string = parts.prepared.items.text(text);
-                let separators = string.chars().filter(|&c| is_separator(c)).count();
-                let width = clamp_px(piece.width + placement.justify * separators as f32);
-                if !string.is_empty() {
-                    let fragment = text_fragment(cx, item, string, width, placement.justify);
-                    let at = Point {
-                        x,
-                        y: clamp_px(baseline - item.face.ascent),
-                    };
-                    kids.push(child(at, parent, fragment));
-                }
-                x = clamp_px(x + width);
-            }
             Kind::Atomic => {
                 if let Some(laid) = parts.atoms.get(piece.item as usize).copied().flatten() {
                     let style = parts.styles.get(item.style);
@@ -125,17 +143,23 @@ pub fn line(
                 }
                 x = clamp_px(x + piece.width);
             }
-            Kind::Break => {
-                let fragment = break_box(cx, item);
+            Kind::Break | Kind::Newline => {
+                let fragment = if piece.kind == Kind::Break {
+                    break_box(cx, item)
+                } else {
+                    text_fragment(cx, item, "", 0.0, 0.0)
+                };
                 let at = Point {
                     x,
                     y: clamp_px(baseline - item.face.ascent),
                 };
                 kids.push(child(at, parent, fragment));
             }
-            Kind::Newline => {}
+            Kind::Text(_) => {}
         }
     }
+    let parent = frames.last().map_or(Point::default(), |f| f.origin);
+    flush(cx, parts, run.take(), placement.justify, parent, kids);
     let kind = FragmentKind::Line {
         baseline: vertical.baseline,
         forced_break: placement.forced,
@@ -149,6 +173,46 @@ pub fn line(
         .push(kind, None, parts.style, size, kids.get(base..).unwrap_or(&[]));
     kids.truncate(base);
     fragment
+}
+
+/// Consecutive text of one item on a line, made one fragment. A tab is
+/// a fragment of its own, as in Chrome (its text items split at tabs and
+/// preserved newlines, which `getClientRects` reports apart).
+struct Run {
+    item: u32,
+    text: std::ops::Range<u32>,
+    /// The fragment's top-left, from the line's.
+    at: Point,
+    width: f32,
+    tab: bool,
+}
+
+impl Run {
+    fn extends(&self, item: u32, start: u32) -> bool {
+        self.item == item && self.text.end == start && !self.tab
+    }
+}
+
+fn flush(
+    cx: &mut LayoutContext<'_>,
+    parts: &Parts<'_>,
+    run: Option<Run>,
+    justify: f32,
+    parent: Point,
+    kids: &mut Vec<Child>,
+) {
+    let Some(run) = run else {
+        return;
+    };
+    let Some(item) = parts.prepared.items.items.get(run.item as usize) else {
+        return;
+    };
+    let string = parts.prepared.items.text(&run.text);
+    if string.is_empty() {
+        return;
+    }
+    let fragment = text_fragment(cx, item, string, run.width, justify);
+    kids.push(child(run.at, parent, fragment));
 }
 
 /// Word separators, which `word-spacing` and justification widen.
