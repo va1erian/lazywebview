@@ -5,6 +5,7 @@ use super::style::style_keys;
 use super::{Dump, Node};
 use crate::dom::{Document, Edge, NodeData, NodeId, QuirksMode, known};
 use crate::geom::Size;
+use crate::host::Host;
 use crate::layout::FragmentTree;
 use crate::limits::MAX_DOM_DEPTH;
 use crate::style::{ComputedStyle, Styles};
@@ -14,6 +15,7 @@ pub fn build(
     document: &Document,
     styles: &Styles,
     fragments: &FragmentTree,
+    host: &mut dyn Host,
     viewport: Size,
 ) -> Dump {
     let size = fragments.page_size(viewport);
@@ -25,7 +27,11 @@ pub fn build(
             .doctype
             .as_ref()
             .map(|d| [d.name.clone(), d.public_id.clone(), d.system_id.clone()]),
-        root: tree(document, styles, &Geometry::gather(document, fragments)),
+        root: tree(
+            document,
+            styles,
+            &Geometry::gather(document, styles, fragments, host),
+        ),
     }
 }
 

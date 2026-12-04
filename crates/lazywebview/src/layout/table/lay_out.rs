@@ -12,7 +12,7 @@ use crate::geom::{Edges, Point};
 use crate::layout::context::{Laid, LayoutContext, Sizing, Space};
 use crate::layout::fragment::{BoxEdges, Child};
 use crate::layout::tree::BoxId;
-use crate::style::computed::LengthAuto;
+use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
 use crate::style::{BoxSizing, ComputedStyle};
 
 pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Space) -> Laid {
@@ -204,14 +204,13 @@ fn captions(
     y.max(0.0)
 }
 
-/// The table's own height as a border-box height, if it has one: the
-/// larger of its `height` and `min-height` (probed: `min-height` grows the
-/// rows), each absolute or a percentage of a definite containing height.
+/// The table's own height as a border-box height, if it has one: its
+/// `height` held to `max-height`, then raised to `min-height` (probed:
+/// `min-height` grows the rows; `max-height` only caps a `height`, the rows
+/// never shrink for it, and alone it does nothing: `table-max-height`).
+/// Each is absolute or a percentage of a definite containing height.
 fn specified_height(style: &ComputedStyle, space: &Space, vertical: f32) -> Option<f32> {
-    let resolve = |length: LengthAuto| {
-        let LengthAuto::Length(length) = length else {
-            return None;
-        };
+    let resolve = |length: LengthPercentage| {
         let px = if length.is_absolute() {
             length.px
         } else {
@@ -222,7 +221,19 @@ fn specified_height(style: &ComputedStyle, space: &Space, vertical: f32) -> Opti
             BoxSizing::ContentBox => px.max(0.0) + vertical,
         })
     };
-    match (resolve(style.height), resolve(style.min_height)) {
+    let length = |height: LengthAuto| match height {
+        LengthAuto::Length(l) => resolve(l),
+        LengthAuto::Auto => None,
+    };
+    let max = match style.max_height {
+        MaxSize::Length(l) => resolve(l),
+        MaxSize::None => None,
+    };
+    let height = match (length(style.height), max) {
+        (Some(height), Some(max)) => Some(height.min(max)),
+        (height, _) => height,
+    };
+    match (height, length(style.min_height)) {
         (Some(height), Some(min)) => Some(height.max(min)),
         (height, min) => height.or(min),
     }

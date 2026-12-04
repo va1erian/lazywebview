@@ -4,14 +4,15 @@
 //! [`render`](crate::render) builds it (`dump/build.rs`) from the DOM, the
 //! computed styles and the fragment tree, so no track touches the dump: an
 //! element is dumped with Chrome's spelling of its style, its box is the
-//! union of its fragments, a text node's lines come from its text
-//! fragments, and elements carrying a `data-lw` attribute (the harness's
-//! own) are left out with their subtree.
+//! union of its fragments, a text node's rectangles are its text
+//! fragments (`text_rects.rs`), and elements carrying a `data-lw`
+//! attribute (the harness's own) are left out with their subtree.
 
 mod build;
 mod geometry;
 mod list_text;
 mod style;
+mod text_rects;
 
 use std::fmt::Write;
 
@@ -205,3 +206,10 @@ fn string(out: &mut String, text: &str) {
 
 #[cfg(test)]
 mod tests;
+
+/// The dump of `html` laid out in 800 × 600 with every code point 1 em wide.
+#[cfg(test)]
+fn build_for_test(html: &str) -> Dump {
+    let options = crate::RenderOptions::new(800.0, 600.0);
+    crate::render(html, &mut tests::FixedHost, &options).dump
+}
