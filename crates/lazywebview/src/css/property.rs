@@ -91,6 +91,7 @@ properties! {
     BorderBottomLeftRadius = "border-bottom-left-radius", false;
     BorderCollapse = "border-collapse", true;
     BorderSpacing = "border-spacing", true;
+    CaptionSide = "caption-side", true;
     TableLayout = "table-layout", false;
     VerticalAlign = "vertical-align", false;
     Color = "color", true;

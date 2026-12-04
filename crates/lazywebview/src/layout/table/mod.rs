@@ -25,7 +25,7 @@
 //! distinct width: nested tables cost linear time in their depth.
 
 mod cell;
-mod collapse;
+pub(crate) mod collapse;
 mod columns;
 mod distribute;
 mod fixup;
