@@ -35,7 +35,7 @@ def main():
     parser.add_argument("--width", type=int, default=paths.WIDTHS[0])
     parser.add_argument("--widths", type=lambda s: tuple(int(w) for w in s.split(",")), default=paths.WIDTHS)
     parser.add_argument("--mode", choices=paths.MODES, default="fixed")
-    parser.add_argument("--modes", type=lambda s: tuple(s.split(",")), default=paths.MODES)
+    parser.add_argument("--modes", type=lambda s: tuple(s.split(",")), default=paths.DEFAULT_MODES)
     parser.add_argument("--firefox", action="store_true", help="ref: also take a Firefox screenshot")
     parser.add_argument("--check", action="store_true", help="score: fail if anything regressed")
     parser.add_argument("--update", action="store_true", help="score: record the new scores")

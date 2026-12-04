@@ -6,6 +6,7 @@ and their references are committed under `corpus/micro/`.
 """
 
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -36,6 +37,9 @@ SCOREBOARD = REPO / "scoreboard.json"
 # Desktop, and below the 480 px breakpoint most mobile mail styles use.
 WIDTHS = (800, 480)
 MODES = ("fixed", "real")
+# Real mode measures text with DirectWrite, so only Windows can run it; its
+# scores are recorded there and no other platform may judge them.
+DEFAULT_MODES = MODES if sys.platform == "win32" else ("fixed",)
 
 
 def fixtures(names=()):
