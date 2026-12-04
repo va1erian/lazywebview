@@ -9,6 +9,7 @@ pub mod fonts;
 pub mod headless;
 pub mod images;
 pub mod limits;
+pub mod links;
 pub mod paint;
 pub mod selection;
 pub mod text;
@@ -19,6 +20,10 @@ pub(crate) mod worker;
 
 pub use crate::decode::write_png;
 pub use crate::images::ImageFetcher;
+pub use crate::links::{InvalidScheme, LinkSchemes};
 pub use crate::text::DirectWriteHost;
 pub use crate::view::WebView;
 pub use crate::widget::{FrameStats, WebViewEvent};
+/// What `WebView::set_color_scheme` takes, so a host needs no dependency on
+/// the engine.
+pub use lazywebview::ColorScheme;

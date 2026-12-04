@@ -9,6 +9,7 @@ use lazywebview::{ColorScheme, DisplayList};
 use win32ui::{Color, Custom, Result, Ui};
 
 use crate::images::{ImageFetcher, ImageStore, Wake};
+use crate::links::{InvalidScheme, LinkSchemes};
 use crate::text::DirectWriteHost;
 use crate::widget::{FrameStats, WebViewEvent, WebWidget};
 
@@ -26,7 +27,9 @@ pub struct WebView<M: 'static> {
 }
 
 impl<M: Send + 'static> WebView<M> {
-    /// Creates the view, loading `html`, and starts its worker thread.
+    /// Creates the view, loading `html`, and starts its worker thread. If
+    /// that thread cannot be started the view is still made, blank, and
+    /// [`WebViewEvent::RenderFailed`] is queued for the host.
     pub fn new(
         ui: &mut Ui<M>,
         html: String,
@@ -40,10 +43,16 @@ impl<M: Send + 'static> WebView<M> {
         });
         let scale = ui.dpi() as f32 / 96.0;
         let widget = WebWidget::new(Arc::clone(&images), wake, ui.hwnd(), scale)?;
+        let failed = widget
+            .render_failure()
+            .and_then(|why| on_event(WebViewEvent::RenderFailed(why.to_owned())));
         let view = WebView {
             custom: Custom::new(ui, widget)?.on_event(on_event),
             images,
         };
+        if let Some(message) = failed {
+            ui.emit(message);
+        }
         view.load(html);
         Ok(view)
     }
@@ -93,6 +102,19 @@ impl<M: 'static> WebView<M> {
     pub fn set_color_scheme(&self, scheme: ColorScheme) {
         self.widget().borrow().set_color_scheme(scheme);
         self.custom.invalidate();
+    }
+
+    /// Sets the link schemes handed on with [`WebViewEvent::LinkClicked`]
+    /// besides the built-in `http`, `https`, `mailto` and `tel`, replacing
+    /// any set before; an empty list restores the default. Names come
+    /// without their colon (`"esmail-attachment"`) and compare without
+    /// regard to case. If one is not a scheme name nothing changes. A click
+    /// on any other link raises [`WebViewEvent::LinkRefused`].
+    pub fn set_link_schemes(&self, extra: &[&str]) -> std::result::Result<(), InvalidScheme> {
+        self.widget()
+            .borrow()
+            .set_link_schemes(LinkSchemes::new(extra)?);
+        Ok(())
     }
 
     /// Whether the page is laid out for the newest size and every image it

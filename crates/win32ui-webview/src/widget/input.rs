@@ -5,7 +5,6 @@ use win32ui::{CursorShape, Input, Key, Modifiers, MouseButton, WidgetCx};
 
 use super::{Drag, State, WebViewEvent, WebWidget, content_px, scroll, viewport_px};
 use crate::selection::{self, Selection};
-use crate::url;
 
 /// How far the pointer may move between press and release and still be a
 /// click, in device pixels.
@@ -181,7 +180,7 @@ fn cursor_at(state: &State, x: i32, y: i32, width: i32) -> CursorShape {
     if page
         .list
         .link_at(point)
-        .is_some_and(|href| url::link_target(href).is_some())
+        .is_some_and(|href| state.links.target(href).is_some())
     {
         CursorShape::Hand
     } else if selection::text_at(&page.list, point) {
@@ -211,9 +210,9 @@ fn release(widget: &WebWidget, x: i32, y: i32, cx: &mut WidgetCx<WebViewEvent>) 
     let up = page.list.link_at(page_point(&state, x, y));
     if let (Some(down), Some(up)) = (down, up)
         && down == up
-        && let Some(target) = url::link_target(down)
+        && let Some(event) = state.links.click(down)
     {
-        cx.emit(WebViewEvent::LinkClicked(target.to_owned()));
+        cx.emit(event);
     }
 }
 

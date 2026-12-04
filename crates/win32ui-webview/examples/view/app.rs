@@ -12,6 +12,8 @@ use super::demo;
 enum Msg {
     FrameReady,
     Link(String),
+    LinkRefused(String),
+    RenderFailed(String),
     Tick,
 }
 
@@ -87,6 +89,11 @@ impl win32ui::App for App {
         match msg {
             Msg::FrameReady => self.view.invalidate(),
             Msg::Link(href) => eprintln!("view: link clicked: {href}"),
+            Msg::LinkRefused(href) => eprintln!("view: link refused: {href}"),
+            Msg::RenderFailed(why) => {
+                eprintln!("view: {why}");
+                ui.quit_with(1);
+            }
             Msg::Tick => {
                 self.ticks += 1;
                 if self.options.bench {
@@ -255,6 +262,8 @@ pub fn run() {
                 || Msg::FrameReady,
                 |event| match event {
                     WebViewEvent::LinkClicked(href) => Some(Msg::Link(href)),
+                    WebViewEvent::LinkRefused(href) => Some(Msg::LinkRefused(href)),
+                    WebViewEvent::RenderFailed(why) => Some(Msg::RenderFailed(why)),
                 },
             )
             .unwrap_or_else(|error| {

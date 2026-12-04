@@ -30,6 +30,9 @@ const BLACK: Color = Color {
 enum Msg {
     Frame,
     Link(String),
+    Refused(String),
+    Custom(String),
+    Failed(String),
     Tick,
 }
 
@@ -90,6 +93,15 @@ fn page(host: &mut DirectWriteHost) -> DisplayList {
         },
         "javascript:alert(1)",
     );
+    builder.link(
+        Rect {
+            x: 200.0,
+            y: 27.0,
+            width: 60.0,
+            height: 16.0,
+        },
+        "app-open:7",
+    );
     builder.push(Item::Rect {
         rect: Rect {
             x: 0.0,
@@ -116,10 +128,14 @@ fn lparam(x: i32, y: i32) -> LPARAM {
 #[derive(Default)]
 struct Seen {
     links: Vec<String>,
+    refused: Vec<String>,
+    custom: Vec<String>,
+    failed: Option<String>,
     selected: Option<String>,
     wheel_scroll: f32,
     end_scroll: f32,
     frames: u64,
+    schemes_set: bool,
     ran: bool,
 }
 
@@ -147,6 +163,12 @@ impl App {
     fn script(&self) {
         self.click(30.0, 35.0);
         self.click(30.0, 75.0);
+        // The host's own scheme: refused until it is listed.
+        self.click(210.0, 35.0);
+        let listed = self.view.set_link_schemes(&["App-Open"]);
+        self.click(210.0, 35.0);
+        let invalid = self.view.set_link_schemes(&["app-open:"]);
+        self.click(210.0, 35.0);
         let scale = self.scale;
         let px = |v: f32| (v * scale) as i32;
         self.send(WM_LBUTTONDOWN, 1, px(4.0), px(35.0));
@@ -167,6 +189,7 @@ impl App {
         seen.wheel_scroll = wheel_scroll;
         seen.end_scroll = self.view.scroll();
         seen.frames = self.view.frame_stats().frames;
+        seen.schemes_set = listed.is_ok() && invalid.is_err();
         seen.ran = true;
     }
 }
@@ -178,6 +201,9 @@ impl win32ui::App for App {
         match msg {
             Msg::Frame => self.view.invalidate(),
             Msg::Link(href) => self.seen.borrow_mut().links.push(href),
+            Msg::Refused(href) => self.seen.borrow_mut().refused.push(href),
+            Msg::Custom(href) => self.seen.borrow_mut().custom.push(href),
+            Msg::Failed(why) => self.seen.borrow_mut().failed = Some(why),
             Msg::Tick => {
                 self.ticks.set(self.ticks.get() + 1);
                 let painted = self.view.frame_stats().frames > 0;
@@ -210,7 +236,12 @@ fn the_view_scrolls_selects_and_reports_links() {
                 String::new(),
                 || Msg::Frame,
                 |event| match event {
+                    WebViewEvent::LinkClicked(href) if href.starts_with("app-") => {
+                        Some(Msg::Custom(href))
+                    }
                     WebViewEvent::LinkClicked(href) => Some(Msg::Link(href)),
+                    WebViewEvent::LinkRefused(href) => Some(Msg::Refused(href)),
+                    WebViewEvent::RenderFailed(why) => Some(Msg::Failed(why)),
                 },
             )
             .unwrap_or_else(|error| panic!("cannot create the view: {error}"));
@@ -238,6 +269,21 @@ fn the_view_scrolls_selects_and_reports_links() {
         ["https://example.com/a"],
         "only the safe link is reported"
     );
+    assert_eq!(
+        seen.refused,
+        ["javascript:alert(1)", "app-open:7"],
+        "a refused click is reported too"
+    );
+    assert!(
+        seen.schemes_set,
+        "a scheme name is taken, a name with a colon is not"
+    );
+    assert_eq!(
+        seen.custom,
+        ["app-open:7", "app-open:7"],
+        "a listed scheme is handed on, and a rejected list changes nothing"
+    );
+    assert_eq!(seen.failed, None, "the render thread started");
     assert_eq!(seen.selected.as_deref(), Some("alpha beta\ngamma"));
     assert!(
         (seen.wheel_scroll - 48.0).abs() <= 1.0,

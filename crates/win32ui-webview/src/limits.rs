@@ -43,6 +43,11 @@ pub const UPLOAD_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 /// page that just loaded its images scrolls smoothly while they arrive.
 pub const MAX_UPLOADS_PER_FRAME: usize = 3;
 
+/// Most characters of a refused link's `href` reported to the host
+/// (`WebViewEvent::LinkRefused`) before the ellipsis that marks a cut: enough
+/// to recognise it, short enough to show.
+pub const MAX_REFUSED_HREF_CHARS: usize = 256;
+
 /// Most distinct font families (with weight and style) a page may name.
 /// Requests past it get the default face.
 pub const MAX_FACES: usize = 256;

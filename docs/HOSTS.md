@@ -59,6 +59,28 @@ Option<Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>>)`,
 and the event `LinkClicked(String)`. Selection and copy happen inside the
 view. `win32ui-webview::WebView` keeps this shape so the swap is one line.
 
+On top of that shape, `win32ui-webview` gives a host:
+
+- `set_link_schemes(&["esmail-attachment", ..]) -> Result<(), InvalidScheme>`:
+  the host's own link schemes, handed on with `LinkClicked` besides the
+  built-in `http://`, `https://`, `mailto:` and `tel:`. Names come without
+  the colon, compare without regard to case, and must be scheme names of two
+  characters or more (one letter and a colon is a drive path); listing a
+  built-in one changes nothing. `javascript:`, `file:` and `data:` stay
+  refused unless the host lists them, and an `href` holding a control
+  character is refused whatever its scheme.
+- `LinkRefused(String)`: a click on any other link (another scheme, a local or
+  relative path, a `#fragment`), so the host can say that a link was blocked.
+  The text is for showing, never for opening: control and invisible
+  formatting characters are dropped, the white space around it is removed and
+  it is cut to `limits::MAX_REFUSED_HREF_CHARS` with an ellipsis. A link whose
+  `href` is blank once that is done raises nothing. Newsletters link to their own
+  `#anchors`, so a host may want to stay quiet about those.
+- `RenderFailed(String)`: the render thread could not be started, so the view
+  will stay blank; raised once, through `on_event`, while the view is being
+  created (`new` still succeeds). The text says why.
+- `ColorScheme`, re-exported, for `set_color_scheme`.
+
 ## What the frozen contract gives a host (P0-3)
 
 How each need of a mail view maps onto `lazywebview`'s public API. PLAN.md,
@@ -82,7 +104,8 @@ How each need of a mail view maps onto `lazywebview`'s public API. PLAN.md,
   re-render if `affects_layout`, otherwise just invalidate.
   `Item::Image::image` and `Item::Tiles::image` index the same list.
 - **Links**: `list.link_at(point)` gives the `href` under the pointer, for
-  the hand cursor and `LinkClicked`. The host vets the URL scheme.
+  the hand cursor and `LinkClicked`. The host vets the URL scheme, and
+  tells the user when it refuses one.
 - **Selection and copy**: hit-test `Item::Text::rect` for the runs in
   `list.reading_order()`, and find the byte offset by measuring prefixes of
   `list.run_text(run)` with the same font. Highlight from the run rects, and

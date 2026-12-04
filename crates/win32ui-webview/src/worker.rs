@@ -51,29 +51,44 @@ pub(crate) struct Worker {
     /// The generation of the newest job sent, so the worker can skip stale
     /// ones without rendering them.
     newest: Arc<AtomicU64>,
+    /// Why the thread is not running, if it could not be started.
+    failure: Option<String>,
 }
 
 impl Worker {
     /// Starts the thread. `wake` runs on it whenever a result is ready.
     pub fn start(images: Arc<ImageStore>, wake: Wake) -> Worker {
+        Worker::start_with_stack(images, wake, RENDER_STACK_BYTES)
+    }
+
+    fn start_with_stack(images: Arc<ImageStore>, wake: Wake, stack_bytes: usize) -> Worker {
         let (jobs, job_rx) = channel();
         let (result_tx, results) = channel();
         let newest = Arc::new(AtomicU64::new(0));
         let spawned = std::thread::Builder::new()
             .name("lazywebview-render".into())
-            .stack_size(RENDER_STACK_BYTES)
+            .stack_size(stack_bytes)
             .spawn({
                 let newest = Arc::clone(&newest);
                 move || run(&job_rx, &result_tx, &images, &newest, &wake)
             });
-        if let Err(error) = spawned {
-            eprintln!("win32ui-webview: cannot start the render thread: {error}");
+        let failure = spawned
+            .err()
+            .map(|error| format!("cannot start the render thread: {error}"));
+        if let Some(failure) = &failure {
+            eprintln!("win32ui-webview: {failure}");
         }
         Worker {
             jobs,
             results,
             newest,
+            failure,
         }
+    }
+
+    /// Why no job will ever be rendered, if the thread could not be started.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     pub fn send(&self, job: Job) {
@@ -195,5 +210,28 @@ mod tests {
         worker.send(job(1, "<p>x", true, &fonts));
         assert!(wait_for(&worker, 1).is_some());
         assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(worker.failure(), None);
+    }
+
+    #[test]
+    fn a_thread_that_cannot_start_is_reported() {
+        // No address space holds a stack this large, so the spawn fails; not
+        // `usize::MAX`, which rounding up to a page could wrap to "default".
+        let worker = Worker::start_with_stack(
+            Arc::new(ImageStore::new()),
+            Arc::new(|| {}),
+            isize::MAX as usize,
+        );
+        let failure = worker.failure().unwrap_or_default();
+        assert!(
+            failure.starts_with("cannot start the render thread: "),
+            "{failure:?}"
+        );
+        let Ok(fonts) = Fonts::new() else { return };
+        worker.send(job(1, "<p>x", true, &Arc::new(fonts)));
+        assert!(
+            worker.latest().is_none(),
+            "nothing renders without a thread"
+        );
     }
 }
