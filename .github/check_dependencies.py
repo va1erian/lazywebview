@@ -9,9 +9,11 @@ dependency list is checked, not trusted.
 import subprocess
 import sys
 
-# Crates `lazywebview` may depend on, directly or transitively. Empty: it has
-# no dependencies today.
-ALLOWED = frozenset()
+# Crates `lazywebview` may depend on, directly or transitively, each admitted
+# in docs/DECISIONS.md. `cssparser` tokenises CSS (PLAN.md P0-1) and pulls in
+# `dtoa`, `dtoa-short`, `itoa` and `smallvec`; `unicode-linebreak` (UAX #14,
+# no dependencies of its own) sits behind `layout::inline::breaks`.
+ALLOWED = frozenset({"cssparser", "dtoa", "dtoa-short", "itoa", "smallvec", "unicode-linebreak"})
 
 
 def dependencies():

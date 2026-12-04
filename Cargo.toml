@@ -21,6 +21,11 @@ undocumented_unsafe_blocks = "deny"
 
 # The profile esMail ships with: `tools/lw.py size` measures the engine the
 # way it will be linked.
+# The stress and fuzz tests lay out multi-megabyte hostile pages, which takes
+# seconds per case unoptimised. Debug assertions and overflow checks stay on.
+[profile.test]
+opt-level = 1
+
 [profile.release]
 opt-level = "z"
 lto = true
