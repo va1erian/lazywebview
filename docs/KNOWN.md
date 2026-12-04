@@ -43,13 +43,13 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   border. No fixture.
 - `caption-side: bottom` is ignored: the caption is placed above the rows.
   `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
-- Only a block container (a block, a cell, a caption) can be a containing
-  block: in a positioned table, row or inline, the block containers right
-  inside it (its cells) stand in for it. Chrome places against the table's
-  padding box and the row's box (`block-absolute-positioned-table`, layout
-  0.85; `block-absolute-positioned-row`, 0.85). The table would have to
-  resolve the anchors itself, from `layout/table/place.rs`, with the table
-  and row as owners in `layout/block/containing.rs`.
+- A positioned inline is not a containing block: the block containers
+  right inside it stand in for it, and the `absolute` boxes in its own
+  inline content go to the next containing block up. Chrome places them
+  against the inline's boxes, which `layout/inline/` would have to resolve.
+  No fixture.
+- A row group's `height` is ignored: Chrome makes a one-row `thead` with
+  `height: 150px` 150 px high, we size it from its row. No fixture.
 - An `overflow` clip between an absolute box and its containing block clips
   the box, which is linked where it was met in flow; Chrome does not clip
   it (paint takes the clip from the fragment tree). No fixture (fixed mode
@@ -65,15 +65,9 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- A percentage `height` inside an `auto`-high table cell resolves against
-  the cell's final height for us; Chrome treats it as `auto` unless the
-  table, the row or the cell has a `height`
-  (`inline-images-unloaded-percent-quirks`, layout 0.906: an unloaded image
-  with only `height="50%"` is 10 px high for us, 20 px in Chrome). The fix
-  is `layout/table/`'s: give the cell's second pass a definite height only
-  when its table, row or own `height` is not `auto`. Outside a table, in
-  quirks mode, the same image (50% of the viewport) sits 3 px lower than in
-  Chrome. No fixture for that.
+- Outside a table, in quirks mode, an unloaded image with only
+  `height="50%"` (50% of the viewport) sits 3 px lower than in Chrome. No
+  fixture.
 - An unloaded `display: inline-block` image with alt text and a fixed size
   is aligned on its alt text's last line for us; Chrome puts its baseline
   lower (25 px for a 20 × 20 box with two words). No fixture.
