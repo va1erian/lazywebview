@@ -167,8 +167,11 @@ def pixel_score(ref_png, out_png):
     `None` when there is no render."""
     if not Path(out_png).exists() or not Path(ref_png).exists():
         return None
-    import numpy
-    from PIL import Image
+    try:
+        import numpy
+        from PIL import Image
+    except ImportError:
+        return None
 
     want = numpy.asarray(Image.open(ref_png).convert("RGB"), dtype=numpy.int16)
     got = numpy.asarray(Image.open(out_png).convert("RGB"), dtype=numpy.int16)
@@ -234,6 +237,10 @@ def scoreboard(fixtures, widths, modes, check, update):
                 cells = [f"{found[0][layer]:7.3f}" if layer in found[0] else "      -" for layer in (*LAYERS, "pixel")]
                 print(f"{stem:24} " + " ".join(cells))
                 for layer, was in recorded.get(stem, {}).items():
+                    # No picture (no desktop that draws, or no Pillow here)
+                    # is not a worse picture.
+                    if layer == "pixel" and layer not in found[0]:
+                        continue
                     now = found[0].get(layer, 0.0)
                     if now < was - RATCHET_SLACK:
                         regressions.append(f"{stem} {layer}: {was:.4f} -> {now:.4f}")

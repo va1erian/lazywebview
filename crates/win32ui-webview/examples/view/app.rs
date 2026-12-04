@@ -223,18 +223,15 @@ pub fn run() {
         eprintln!("view: DirectWrite is unavailable");
         std::process::exit(1);
     };
-    let list: Option<DisplayList> = if options.bench {
+    let list: Option<DisplayList> = if options.bench && options.page.is_none() {
         Some(demo::long(&mut host, options.items))
     } else if options.demo {
         Some(demo::everything(&mut host))
     } else {
         None
     };
-    if options.bench {
-        eprintln!(
-            "view: the list has {} items",
-            list.as_ref().map_or(0, |l| l.items().len())
-        );
+    if let (true, Some(list)) = (options.bench, &list) {
+        eprintln!("view: the list has {} items", list.items().len());
     }
     if let Some(path) = &options.headless {
         std::process::exit(headless(list, &host, path));

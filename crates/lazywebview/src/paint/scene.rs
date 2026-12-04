@@ -221,6 +221,14 @@ pub(super) fn clips_overflow(style: &ComputedStyle) -> bool {
         && (style.overflow_x != Overflow::Visible || style.overflow_y != Overflow::Visible)
 }
 
+/// Whether the fragment is a box that clips what sticks out of it. A line
+/// box or text carries its element's style but is not that box: with
+/// `width: 0` the line is empty too, and counting it as the clip would hide
+/// the text it holds from the real clip's test.
+fn clips_content(node: &Node<'_>) -> bool {
+    matches!(node.fragment.kind, FragmentKind::Box { .. }) && clips_overflow(node.style)
+}
+
 fn has_radius(style: &ComputedStyle) -> bool {
     style
         .border_radius
@@ -293,7 +301,7 @@ fn enter<'a>(
 /// it needs its clip.
 fn leave(node: &mut Node<'_>, index: usize, next: usize) {
     node.end = next;
-    if !clips_overflow(node.style) || next == index + 1 {
+    if !clips_content(node) || next == index + 1 {
         return;
     }
     let edges = node.edges().border;
@@ -348,7 +356,7 @@ fn collect<'a>(
                 // A clipping box shows only its own rectangle to the boxes
                 // around it: what overflows it is cut off.
                 let own = Extent::of(node.border_rect());
-                let shown = if clips_overflow(node.style) {
+                let shown = if clips_content(node) {
                     own
                 } else {
                     own.union(node.extent)

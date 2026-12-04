@@ -110,7 +110,7 @@ pub fn render(html: &str, host: &mut dyn Host, options: &RenderOptions) -> Page 
     let boxes = layout::tree::build::build(&document, &mut styles);
     let fragments = layout::layout(&document, &styles, &boxes, host, viewport);
     Page {
-        list: paint::paint(&document, &styles, &fragments, viewport),
+        list: paint::paint(&document, &styles, &fragments, host, viewport),
         #[cfg(feature = "dump")]
         dump: dump::build(&document, &styles, &fragments, host, viewport),
     }
