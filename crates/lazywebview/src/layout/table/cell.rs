@@ -98,6 +98,10 @@ pub fn constraint(cx: &mut LayoutContext<'_>, cell: BoxId, used: Edges<f32>) -> 
     }
     let mut max = width.unwrap_or(content_max);
     if let Some(cap) = max_width {
+        // Chrome clamps both contributions by `max-width` (the content
+        // overflows the cell), then `min-width` wins over it
+        // (`table-cell-max-width`).
+        min = min.min(cap).max(min_width.unwrap_or(0.0));
         max = max.min(cap);
     }
     max = max.max(min).max(min_width.unwrap_or(0.0));
