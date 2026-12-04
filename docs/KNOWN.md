@@ -65,22 +65,28 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- An unloaded inline image whose box comes from its `width` and `height`
-  attributes' ratio (one side `auto`, as `img{height:auto}` makes it) sits
-  on its bottom edge for us. Chrome lays it out as its fallback content, an
-  inline-block whose baseline is about 20 px below its content top at
-  16 px, so each such line is 3 px shorter in Chrome and the text beside it
-  rides higher. The cause of the exact offset is not pinned down.
-  `inline-images-unloaded-baseline` (layout 0.167, text 0.0). In quirks
-  mode an unloaded image with only `height="50%"` in an `auto`-high table
-  cell is 10 px high for us (half the cell) and 20 px in Chrome. No fixture.
-- An element whose fragments are all empty (an inline around a block that
-  is 0 px tall, such as an unloaded `alt=""` image with `display:block`):
-  `getBoundingClientRect` returns the first rectangle in that case, the dump
-  the union of them. The fix belongs to the dump's box (`dump/`): when every
-  fragment rectangle has a zero width or height, report the first.
-  `inline-box-around-empty-block` (layout 0.786; its third case also needs
-  the block-in-inline entry above).
+- A percentage `height` inside an `auto`-high table cell resolves against
+  the cell's final height for us; Chrome treats it as `auto` unless the
+  table, the row or the cell has a `height`
+  (`inline-images-unloaded-percent-quirks`, layout 0.906: an unloaded image
+  with only `height="50%"` is 10 px high for us, 20 px in Chrome). The fix
+  is `layout/table/`'s: give the cell's second pass a definite height only
+  when its table, row or own `height` is not `auto`. Outside a table, in
+  quirks mode, the same image (50% of the viewport) sits 3 px lower than in
+  Chrome. No fixture for that.
+- An unloaded `display: inline-block` image with alt text and a fixed size
+  is aligned on its alt text's last line for us; Chrome puts its baseline
+  lower (25 px for a 20 × 20 box with two words). No fixture.
+- An inline holding only a space, with a horizontal padding, after a word
+  at the end of a full line: Chrome keeps it on that line, we move it to
+  the next, shifting the next line's text by the padding. No fixture.
+- An inline around a block that is 0 px tall, such as an unloaded `alt=""`
+  image with `display:block`: the inline's empty piece before the block is
+  dropped (`layout/tree/build.rs`), where Chrome keeps it as a 0 × 0
+  rectangle at the line's start (after `text-align`), which then is its
+  box (the dump reduces fragments as Blink does: the union of those with
+  an area, else the last). `inline-box-around-empty-block` (layout 0.786;
+  its third case also needs the block-in-inline entry above).
 
 **Style**
 
@@ -129,13 +135,7 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 - Chrome's fixed-font rule sits in a cascade layer (`tools/reference.py`), so
   a stylesheet's `font-family: x !important` no longer beats it
   (`css-important-font-family`). A `style` attribute's `!important` still
-  does; no fixture or mail has one. `docs/DUMP.md` and lwv's copy of the
-  rule (`crates/lwv/src/main.rs`) still show the unlayered rule; lwv
-  measures every family as LwFixed, so its copy needs no layer.
-- m02 at 320 px (text 0.990): lazywebview gives a few whitespace text
-  nodes after an inline-block that fills its `font-size: 0` cell a 0 × 0
-  rectangle at the line's end, where Chrome gives none. Invisible, and not
-  reduced to a fixture yet: a cell of the same shape scores 1.0.
+  does; no fixture or mail has one.
 - Real mode is scored only on Windows with an awake desktop. `ink` has no
   recorded entries yet, and `parse-entities-bidi` has none at all; the real
   entries of `parse-entities-nonlatin` predate the split of its Arabic text, so

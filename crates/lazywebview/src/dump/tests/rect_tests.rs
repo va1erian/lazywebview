@@ -1,6 +1,7 @@
-//! `Range.getClientRects` for `pre-wrap` text, rendered end to end. Each
-//! expectation is what Chrome reports for the same page (fixture
-//! `inline-text-rects`); a character is 16 px wide and a line fits ten.
+//! `Range.getClientRects` for `pre-wrap` text and for spaces of no width,
+//! rendered end to end. Each expectation is what Chrome reports for the
+//! same page (fixture `inline-text-rects`, and the last test's own page);
+//! a character is 16 px wide and a line fits ten.
 
 use super::super::{Node, build_for_test};
 
@@ -83,4 +84,13 @@ fn a_tab_is_a_rect_of_its_own() {
         xw(&rects),
         [(0.0, 0.0, 16.0), (16.0, 0.0, 112.0), (128.0, 0.0, 16.0)]
     );
+}
+
+/// A space of no width between inline-blocks is a 0 × 0 rectangle, but
+/// not at the end of a line, where it collapses (m02 at 320 px).
+#[test]
+fn inline_block_row_at_font_size_zero() {
+    let block = r#"<span style="display:inline-block;width:60px;height:10px"></span>"#;
+    let rects = text_rects("font-size:0", &format!(" {block} {block} {block} "));
+    assert_eq!(rects, [[60.0, 10.0, 0.0, 0.0]]);
 }

@@ -23,7 +23,9 @@ pub(super) fn trim_end(cx: &Context<'_>, out: &mut [Placed]) -> f32 {
         let Some(word) = word_ending_at(cx, placed.item, text.end) else {
             return 0.0;
         };
-        if text.end <= word.body_end || word.space <= 0.0 {
+        // A space of no width (`font-size: 0`) collapses too: Chrome gives
+        // it no rectangle (`inline_block_row_at_font_size_zero`).
+        if text.end <= word.body_end || word.space < 0.0 {
             return 0.0;
         }
         if !word.collapsible {
