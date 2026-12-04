@@ -205,7 +205,8 @@ impl Builder<'_> {
     /// Marks the inline boxes between `open[container]` and `open[parent]`
     /// as cut by a block, and returns the box the block goes into: the
     /// innermost of the nested wrappers standing for them in the container,
-    /// made where a box is newly cut. Cut boxes left empty are dropped.
+    /// made where a box is newly cut. A cut box ends before the block
+    /// without its end edge, and is dropped when that leaves it empty.
     fn cut_inlines(
         &mut self,
         container: usize,
@@ -218,14 +219,23 @@ impl Builder<'_> {
         let cut = container.saturating_add(1)..=parent;
         // Innermost first: dropping an inline can leave its parent empty.
         for index in cut.clone().rev() {
-            if let Some(Open {
+            let Some(Open {
                 id: Some(id),
                 cut: None,
             }) = self.open.get(index).copied()
-                && self.tree.first_child(id).is_none()
-                && !self.has_inline_edges(id, styles)
-            {
+            else {
+                continue;
+            };
+            let Some(style) = self.tree.get(id).map(|b| b.style) else {
+                continue;
+            };
+            if self.tree.first_child(id).is_none() && !has_edge(styles.get(style), Side::Start) {
                 self.tree.detach(id);
+                continue;
+            }
+            let style = without_edge(styles, style, Side::End);
+            if let Some(cut) = self.tree.get_mut(id) {
+                cut.style = style;
             }
         }
         let mut into = self.open.get(container)?.id?;
@@ -261,24 +271,6 @@ impl Builder<'_> {
         }
     }
 
-    /// Whether the inline box `id` has a horizontal margin, border or
-    /// padding, which makes a line box even with nothing in it (CSS 2.1
-    /// §9.4.2), so it is kept when a block cuts it.
-    fn has_inline_edges(&self, id: BoxId, styles: &Styles) -> bool {
-        let Some(style) = self.tree.get(id).map(|b| styles.get(b.style)) else {
-            return false;
-        };
-        // An inline's `auto` margin is 0 (§10.3.1).
-        let zero_margin =
-            |m| matches!(m, LengthAuto::Auto) || m == LengthAuto::Length(LengthPercentage::ZERO);
-        !(zero_margin(style.margin.left)
-            && zero_margin(style.margin.right)
-            && style.border_width.left == 0.0
-            && style.border_width.right == 0.0
-            && style.padding.left == LengthPercentage::ZERO
-            && style.padding.right == LengthPercentage::ZERO)
-    }
-
     /// If the box at `open[parent]` was cut, replaces it and the cut boxes
     /// around it by continuations, so that what comes next follows the
     /// block that cut them. A continuation has no start edge: its element
@@ -299,7 +291,9 @@ impl Builder<'_> {
             let Some((node, style)) = self.tree.get(cut).map(|b| (b.node, b.style)) else {
                 continue;
             };
-            let style = without_start_edge(styles, style);
+            // The element's style: the cut box has lost its end edge.
+            let style = node.and_then(|node| styles.of(node)).unwrap_or(style);
+            let style = without_edge(styles, style, Side::Start);
             let continuation = self.tree.push(LayoutBox::new(BoxKind::Inline, node, style));
             let outer = index
                 .checked_sub(1)
@@ -319,27 +313,61 @@ impl Builder<'_> {
     }
 }
 
-/// `style` without its inline-start margin, border and padding, as a new
-/// style; `style` itself when it has none.
-fn without_start_edge(styles: &mut Styles, style: StyleId) -> StyleId {
+/// An inline side of a box, in its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Start,
+    End,
+}
+
+/// Whether `side` of `style` is its left.
+fn is_left(style: &ComputedStyle, side: Side) -> bool {
+    (side == Side::Start) == (style.inherited.direction == Direction::Ltr)
+}
+
+/// Whether `style` has a margin, border or padding on `side`, which makes
+/// a line box even with nothing in it (CSS 2.1 §9.4.2).
+fn has_edge(style: &ComputedStyle, side: Side) -> bool {
+    let (margin, border, padding) = if is_left(style, side) {
+        (
+            style.margin.left,
+            style.border_width.left,
+            style.padding.left,
+        )
+    } else {
+        (
+            style.margin.right,
+            style.border_width.right,
+            style.padding.right,
+        )
+    };
+    // An inline's `auto` margin is 0 (§10.3.1).
+    let zero = LengthPercentage::ZERO;
+    let no_margin = matches!(margin, LengthAuto::Auto) || margin == LengthAuto::Length(zero);
+    !(no_margin && border == 0.0 && padding == zero)
+}
+
+/// `style` without its margin, border and padding on `side`, as a new
+/// style; `style` itself when it has none there.
+fn without_edge(styles: &mut Styles, style: StyleId, side: Side) -> StyleId {
     let mut edged = *styles.get(style);
-    let (margin, border, padding) = match edged.inherited.direction {
-        Direction::Ltr => (
+    if !has_edge(&edged, side) {
+        return style;
+    }
+    let zero = LengthPercentage::ZERO;
+    let (margin, border, padding) = if is_left(&edged, side) {
+        (
             &mut edged.margin.left,
             &mut edged.border_width.left,
             &mut edged.padding.left,
-        ),
-        Direction::Rtl => (
+        )
+    } else {
+        (
             &mut edged.margin.right,
             &mut edged.border_width.right,
             &mut edged.padding.right,
-        ),
+        )
     };
-    let zero = LengthPercentage::ZERO;
-    let no_margin = matches!(*margin, LengthAuto::Auto) || *margin == LengthAuto::Length(zero);
-    if no_margin && *border == 0.0 && *padding == zero {
-        return style;
-    }
     (*margin, *border, *padding) = (LengthAuto::Length(zero), 0.0, zero);
     styles.push(edged)
 }

@@ -1,7 +1,8 @@
 //! Row heights (CSS 2.1 §17.5.3, CSS Tables 3 §3.10, as LayoutNG does
 //! it): each row is as tall as its own `height`, its one-row cells and the
 //! baseline its baseline-aligned cells share; a cell spanning rows that
-//! needs more grows them; a table `height` beyond the rows grows them too.
+//! needs more grows them; so do a row group's `height` and a table `height`
+//! beyond the rows.
 
 use std::ops::Range;
 
@@ -45,6 +46,9 @@ pub struct Constraints<'a> {
     pub target: Option<f32>,
     /// What a row's percentage `height` is a percentage of.
     pub percent_base: Option<f32>,
+    /// The rows of each row group with an absolute `height`, and that
+    /// height.
+    pub groups: &'a [(Range<usize>, f32)],
 }
 
 /// Sizes `rows` for `grid`'s `cells`.
@@ -78,6 +82,9 @@ pub fn size(rows: &mut [Row], grid: &Grid, cells: &[LaidCell], constraints: &Con
         if let (Some(cell), Some(laid)) = (grid.cells.get(index), cells.get(index)) {
             grow(rows, cell.rows(), laid.min_height, constraints.spacing);
         }
+    }
+    for (group, height) in constraints.groups {
+        grow(rows, group.clone(), *height, constraints.spacing);
     }
     if let Some(target) = constraints.target {
         grow(rows, 0..rows.len(), target, 0.0);

@@ -85,8 +85,11 @@ pub struct Piece {
 /// Where the box ends and empty boxes starting at `pieces[from]` end: the
 /// longest run of `Open` and `Close` pieces that opens no box it does not
 /// close. Chrome breaks after them at a wrap opportunity just before, so
-/// they stay with what came before it (`inline-empty-box-line-end`).
-pub fn empty_boxes_end(pieces: &[Piece], from: usize) -> usize {
+/// they stay with what came before it (`inline-empty-box-line-end`). On a
+/// line already `full` there, the run goes on to its last `Close`: the
+/// start edges of boxes holding content stay too when an empty box follows
+/// them, and only their content wraps (`inline-box-edge-at-full-line`).
+pub fn kept_boxes_end(pieces: &[Piece], from: usize, full: bool) -> usize {
     let mut depth = 0usize;
     let mut end = from;
     for (index, piece) in pieces.iter().enumerate().skip(from) {
@@ -95,7 +98,7 @@ pub fn empty_boxes_end(pieces: &[Piece], from: usize) -> usize {
             PieceKind::Close => depth = depth.saturating_sub(1),
             _ => break,
         }
-        if depth == 0 {
+        if depth == 0 || full && piece.kind == PieceKind::Close {
             end = index + 1;
         }
     }

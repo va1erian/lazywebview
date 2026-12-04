@@ -2,6 +2,8 @@
 //! captions, each cell once at its final width, the rows' heights, then
 //! the fragments (`place.rs`).
 
+use std::ops::Range;
+
 use super::cell::{self, LaidCell};
 use super::grid::Grid;
 use super::place::{self, Placement};
@@ -73,6 +75,7 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
         // is 72 px: the base leaves out one spacing per row, not the outer
         // ones.
         percent_base: specified.map(|h| h - vertical - spacing * row_count as f32),
+        groups: &table.group_heights,
     };
     rows::size(&mut rows, &table.grid, &cells, &constraints);
     let tops = row_tops(
@@ -175,7 +178,7 @@ fn column_edges(table: &Prepared, width: f32, start: f32, extras: f32) -> (Vec<f
 }
 
 /// From the left of a span's first column to the right of its last.
-fn span_width(lefts: &[f32], rights: &[f32], columns: std::ops::Range<usize>) -> f32 {
+fn span_width(lefts: &[f32], rights: &[f32], columns: Range<usize>) -> f32 {
     let left = lefts.get(columns.start).copied().unwrap_or(0.0);
     let right = columns
         .end
@@ -285,6 +288,20 @@ pub(super) fn row_specs(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<Row> {
         }
     }
     rows
+}
+
+/// The rows of each row group with an absolute `height`, and that height,
+/// which the rows and the spacing between them grow to fill (probed: a
+/// percentage, and `box-sizing` with padding, change nothing:
+/// `table-row-group-height`).
+pub(super) fn group_heights(cx: &LayoutContext<'_>, grid: &Grid) -> Vec<(Range<usize>, f32)> {
+    grid.groups
+        .iter()
+        .filter_map(|group| match table_style(cx, group.id).height {
+            LengthAuto::Length(h) if h.is_absolute() => Some((group.rows.clone(), h.px)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn row_tops(rows: &[Row], first: f32, spacing: f32) -> Vec<f32> {

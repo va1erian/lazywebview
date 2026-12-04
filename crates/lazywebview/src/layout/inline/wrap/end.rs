@@ -8,8 +8,12 @@ use crate::limits::clamp_px;
 
 /// Removes the collapsible spaces at the end of the line in `out`
 /// (CSS Text 3 §4.1.2), through box ends, empty boxes and the forced
-/// break ending it, and returns the width of the spaces left hanging.
+/// break ending it, and returns the width of the spaces left hanging: the
+/// preserved ones back to the last text, through words of spaces alone
+/// (`inline-pre-wrap-hanging-spaces`: Chrome hangs a span's space and the
+/// one before it, but not the span's padding).
 pub(super) fn trim_end(cx: &Context<'_>, out: &mut [Placed]) -> f32 {
+    let mut hang = 0.0;
     for placed in out.iter_mut().rev() {
         let Kind::Text(text) = &mut placed.kind else {
             if matches!(
@@ -18,27 +22,31 @@ pub(super) fn trim_end(cx: &Context<'_>, out: &mut [Placed]) -> f32 {
             ) {
                 continue;
             }
-            return 0.0;
+            return hang;
         };
         let Some(word) = word_ending_at(cx, placed.item, text.end) else {
-            return 0.0;
+            return hang;
         };
         // A space of no width (`font-size: 0`) collapses too: Chrome gives
         // it no rectangle (`inline_block_row_at_font_size_zero`).
         if text.end <= word.body_end || word.space < 0.0 {
-            return 0.0;
+            return hang;
         }
         if !word.collapsible {
-            return word.space;
+            hang = clamp_px(hang + word.space);
+            if text.start < word.body_end {
+                return hang;
+            }
+            continue;
         }
         let body_start = text.start.min(word.body_end);
         text.end = word.body_end.max(body_start);
         placed.width = clamp_px(placed.width - word.space).max(0.0);
         if text.end > text.start {
-            return 0.0;
+            return hang;
         }
     }
-    0.0
+    hang
 }
 
 /// The word of item `item` whose text ends at `end`.

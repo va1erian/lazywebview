@@ -41,6 +41,9 @@ pub struct Placement {
     pub start: f32,
     /// Extra advance per word separator (`text-align: justify`).
     pub justify: f32,
+    /// How many of the line's separators, from its start, take `justify`:
+    /// not the spaces hanging at its end.
+    pub widened: usize,
     pub forced: bool,
     /// Leave the inline boxes out (past the container's fragment budget).
     pub flat: bool,
@@ -72,6 +75,7 @@ pub fn line(
     let mut run: Option<Run> = None;
     let mut x = placement.start;
     let mut cut = placement.cut;
+    let mut widen = placement.widened;
     for (index, piece) in placed.iter().enumerate() {
         let Some(item) = parts.prepared.items.items.get(piece.item as usize) else {
             continue;
@@ -81,7 +85,9 @@ pub fn line(
         if let Kind::Text(text) = &piece.kind {
             let string = parts.prepared.items.text(text);
             let separators = string.chars().filter(|&c| is_separator(c)).count();
-            let width = clamp_px(piece.width + placement.justify * separators as f32);
+            let widened = separators.min(widen);
+            widen -= widened;
+            let width = clamp_px(piece.width + placement.justify * widened as f32);
             let tab = string == "	";
             match &mut run {
                 Some(known) if known.extends(piece.item, text.start) && !tab => {

@@ -40,6 +40,7 @@ mod tests;
 mod width;
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 pub use fixup::fix_up;
 
@@ -99,6 +100,8 @@ struct Prepared {
     fixed_cells: Vec<bool>,
     /// Each row's own height, before its cells are seen.
     rows: Vec<rows::Row>,
+    /// See [`rows::Constraints::groups`].
+    group_heights: Vec<(Range<usize>, f32)>,
 }
 
 impl Prepared {
@@ -238,6 +241,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         .map(|(c, &fixed)| (restricted || fixed) && has_percent_height_content(cx, c.id))
         .collect();
     let rows = lay_out::row_specs(cx, &grid);
+    let group_heights = lay_out::group_heights(cx, &grid);
     Prepared {
         grid,
         collapse,
@@ -252,6 +256,7 @@ fn prepare(cx: &mut LayoutContext<'_>, id: BoxId) -> Prepared {
         percent_content,
         fixed_cells,
         rows,
+        group_heights,
     }
 }
 

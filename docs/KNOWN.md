@@ -14,37 +14,41 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 - Thai, Lao, Khmer, Burmese and other scripts written without spaces never
   break inside a word: line breaking has no dictionary, only UAX #14 classes
   (a break needs a space, a hyphen or an ideograph). No fixture yet.
-- No bidi algorithm: `dir=rtl` and `direction` set the line's direction and
-  the order of atomic inlines, but a run of right-to-left text inside left-to-
-  right text (or the reverse) is not reordered. `unicode-bidi` would cost
-  42.5 KiB (DECISIONS.md). `inline-rtl-inline-blocks` (layout 0.53, text 0.0:
-  the inline-blocks of an rtl line are placed from the left), `parse-entities-bidi`
-  (real mode only).
-- List bullets are drawn as glyphs of the font, not as shapes, so their size
-  and position follow the font and not Chrome's disc, circle and square. No
-  fixture.
+- No full bidi algorithm: `layout/inline/bidi.rs` reorders the whole pieces
+  of a right-to-left line (`inline-rtl-inline-blocks`, `inline-rtl-text` are
+  exact), but not the characters inside a piece, nor right-to-left text in a
+  left-to-right container, nor embeddings. `unicode-bidi` would cost 42.5 KiB
+  (DECISIONS.md). `parse-entities-bidi` (real mode only).
+- List bullets (`disc`, `circle`, `square`) are drawn as the symbol's glyph,
+  centred where Chrome draws its shape. The dump has no marker box: it shows
+  only an inside marker's advance, through the text after it
+  (`block-lists-markers` is exact). Read from that fixture's fixed-mode
+  reference PNG, Chrome's bullet is a `⌊(o + 1)/2⌋` px square, 1 px into
+  the marker box and `⌊3(a − o)/2⌋` px below the line's top, inside and
+  outside, as `layout/list/marker.rs` places it (it names `a` and `o`);
+  our glyph is centred on that square horizontally. Its size and height
+  follow the font, which only real-mode pixels can judge.
 
 **Boxes and layout**
 
-- Collapsed table borders (`border-collapse: collapse`: conflict resolution and
-  the half-border outside the table) are in progress. Right-to-left
-  tables with collapsed borders: layout mirrors the columns but resolves the
-  collapsed edges by column index as if column 0 were leftmost, while paint
-  resolves them from physical positions, so cells can be off by half a
-  border. No fixture.
-- `caption-side: bottom` is ignored: the caption is placed above the rows.
-  `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
-- A positioned inline is not a containing block: the block containers
-  right inside it stand in for it, and the `absolute` boxes in its own
-  inline content go to the next containing block up. Chrome places them
-  against the inline's boxes, which `layout/inline/` would have to resolve.
-  No fixture.
-- A row group's `height` is ignored: Chrome makes a one-row `thead` with
-  `height: 150px` 150 px high, we size it from its row. No fixture.
+- Right-to-left tables with collapsed borders: layout mirrors the columns
+  but resolves the collapsed edges by column index as if column 0 were
+  leftmost (`collapse/parts.rs` takes the left cell's right side), while
+  paint resolves them from physical positions, so cells are off by half a
+  border. `table-collapse-rtl` (layout 0.15).
+- An `absolute` box in inline content is laid out as a block: it cuts the
+  inline boxes around it and the line it is on (Chrome keeps the line and
+  takes the static position on it), and its containing block is the next
+  positioned block up, a positioned inline being none (the block containers
+  right inside it stand in for it). Chrome places it against the inline's
+  first and last boxes. Fixing it needs an out-of-flow item in
+  `layout/inline/` that leaves an anchor on the line, and a containing
+  block resolved from the inline's fragments.
+  `block-absolute-in-relative-inline` (layout 0.04). No mail has one.
 - An `overflow` clip between an absolute box and its containing block clips
   the box, which is linked where it was met in flow; Chrome does not clip
-  it (paint takes the clip from the fragment tree). No fixture (fixed mode
-  cannot see it).
+  it (paint takes the clip from the fragment tree). No fixture: only
+  real-mode pixels can see it.
 - `position: relative` is applied when the fragment tree is read (paint and
   dump), not in layout: nothing reads the shifted box from the fragments
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.
@@ -55,26 +59,21 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   Chrome hides it; one straddling the edge leaves no `…`. A tab cut by the
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
-- A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- At a wrap opportunity, a box that opens there and holds content goes to
-  the next line whole, empty boxes inside it included; when the line is
-  already full, Chrome keeps that edge (and the empty boxes) on the line
-  and wraps only the content (with room left it wraps the whole box, as
-  we do). No fixture (a review of
-  `inline-empty-box-line-end` found it; it predates that fix).
-- Under `white-space: pre-wrap`, a line ending in a word, its space and a
-  padded inline holding only a space: Chrome hangs both spaces, so the
-  word's space is a text rectangle of its own; we hang only the last
-  (`wrap/end.rs` stops at the first preserved space it meets). Layout is
-  right; one text rectangle fewer. No fixture (found while writing
-  `inline-empty-box-line-end`).
+- A held float can be clipped by an `overflow: clip` sibling. No fixture:
+  only real-mode pixels can see it.
+- Under `white-space: pre-wrap` with `text-align: justify`, when the spaces
+  hanging through a box start before the line's end
+  (`aa bb cc <span> </span>`), Chrome keeps the last word's spaces in its
+  text rectangle; we cut them into one of their own, as where they reach
+  the end (`dump/text_rects.rs` only sees the last text past the line's
+  edge, which justification put there). Layout is right.
+  `inline-pre-wrap-hanging-spaces` (text 0.98). On a right-to-left line the
+  separators that justification widens are counted in logical order but
+  taken in visual order, so hanging spaces there can be widened instead.
+  No fixture.
 
 **Style**
 
-- `<img align=center>` computes to `-webkit-baseline-middle` in Chrome;
-  `style/hints.rs` maps `center` to `middle` (`align=middle` is already
-  right). Mapping it to `WebkitBaselineMiddle` makes `css-img-align-values`
-  (style 0.947, text 0.875) and m06 (layout 0.985, text 0.973) 1.000.
 - `font: caption` and the other system fonts, and the system colours
   (`Canvas`, `CanvasText`, `LinkText`...), are not resolved against a dark
   `color-scheme`: they keep their light values. No fixture.
