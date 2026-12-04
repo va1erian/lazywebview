@@ -43,15 +43,16 @@ impl<M: Send + 'static> WebView<M> {
         });
         let scale = ui.dpi() as f32 / 96.0;
         let widget = WebWidget::new(Arc::clone(&images), wake, ui.hwnd(), scale)?;
-        if let Some(failure) = widget.render_failure()
-            && let Some(message) = on_event(WebViewEvent::RenderFailed(failure.to_owned()))
-        {
-            ui.emit(message);
-        }
+        let failed = widget
+            .render_failure()
+            .and_then(|why| on_event(WebViewEvent::RenderFailed(why.to_owned())));
         let view = WebView {
             custom: Custom::new(ui, widget)?.on_event(on_event),
             images,
         };
+        if let Some(message) = failed {
+            ui.emit(message);
+        }
         view.load(html);
         Ok(view)
     }

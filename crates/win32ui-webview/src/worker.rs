@@ -215,16 +215,24 @@ mod tests {
 
     #[test]
     fn a_thread_that_cannot_start_is_reported() {
-        let Ok(fonts) = Fonts::new() else { return };
-        // No address space holds a stack this large, so the spawn fails.
-        let worker =
-            Worker::start_with_stack(Arc::new(ImageStore::new()), Arc::new(|| {}), usize::MAX);
+        // No address space holds a stack this large, so the spawn fails; not
+        // `usize::MAX`, which rounding up to a page could wrap to "default".
+        let worker = Worker::start_with_stack(
+            Arc::new(ImageStore::new()),
+            Arc::new(|| {}),
+            isize::MAX as usize,
+        );
         let failure = worker.failure().unwrap_or_default();
         assert!(
             failure.starts_with("cannot start the render thread: "),
             "{failure:?}"
         );
+        let Ok(fonts) = Fonts::new() else { return };
         worker.send(job(1, "<p>x", true, &Arc::new(fonts)));
-        assert!(worker.latest().is_none());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            worker.latest().is_none(),
+            "nothing renders without a thread"
+        );
     }
 }

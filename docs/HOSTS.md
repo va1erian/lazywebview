@@ -73,8 +73,9 @@ On top of that shape, `win32ui-webview` gives a host:
   relative path, a `#fragment`), so the host can say that a link was blocked.
   The text is for showing, never for opening: control and invisible
   formatting characters are dropped and it is cut to
-  `limits::MAX_REFUSED_HREF_CHARS` with an ellipsis. A link with an empty
-  `href` raises nothing.
+  `limits::MAX_REFUSED_HREF_CHARS` with an ellipsis. A link whose `href` is
+  empty once that is done raises nothing. Newsletters link to their own
+  `#anchors`, so a host may want to stay quiet about those.
 - `RenderFailed(String)`: the render thread could not be started, so the view
   will stay blank; raised once, through `on_event`, while the view is being
   created (`new` still succeeds). The text says why.

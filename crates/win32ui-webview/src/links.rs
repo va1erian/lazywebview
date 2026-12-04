@@ -94,28 +94,44 @@ fn is_scheme_name(name: &str) -> bool {
 
 /// A refused `href` made fit to show a user: the page wrote it, so control
 /// characters and the invisible ones that reorder or hide text are dropped,
-/// and it is cut to [`MAX_REFUSED_HREF_CHARS`] with an ellipsis.
+/// the white space around it goes, and it is cut to
+/// [`MAX_REFUSED_HREF_CHARS`] with an ellipsis.
 fn displayable(href: &str) -> String {
-    let mut kept = url::trim(href).chars().filter(|&c| !is_hidden(c));
+    let mut kept = href
+        .chars()
+        .filter(|&c| !is_hidden(c))
+        .skip_while(|c| c.is_whitespace());
     let mut shown: String = kept.by_ref().take(MAX_REFUSED_HREF_CHARS).collect();
-    if kept.next().is_some() {
+    if kept.any(|c| !c.is_whitespace()) {
         shown.push('…');
+    } else {
+        shown.truncate(shown.trim_end().len());
     }
     shown
 }
 
-/// Control characters, and the format characters that draw nothing but can
-/// reverse or hide what is around them (bidi marks, embeddings, overrides and
-/// isolates; zero-width spaces and joiners; the BOM).
+/// Control characters, and the characters that draw nothing but can break,
+/// reverse or hide what is around them: line and paragraph separators; bidi
+/// marks, embeddings, overrides and isolates; zero-width spaces and joiners;
+/// the soft hyphen; blank fillers; annotation marks; variation selectors and
+/// tags.
 fn is_hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{061C}'
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{180B}'..='\u{180F}'
                 | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E0FFF}'
         )
 }
 
@@ -269,6 +285,31 @@ mod tests {
             links.click("file:///c/\u{202E}txt.exe\u{200B}\u{7}\u{2066}"),
             refused("file:///c/txt.exe")
         );
+        for hidden in [
+            '\u{AD}',
+            '\u{61C}',
+            '\u{115F}',
+            '\u{180E}',
+            '\u{200F}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{206A}',
+            '\u{3164}',
+            '\u{FE0F}',
+            '\u{FEFF}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+            '\u{E0100}',
+            '\u{85}',
+        ] {
+            assert_eq!(
+                links.click(&format!("x:a{hidden}b")),
+                refused("x:ab"),
+                "{hidden:?}"
+            );
+        }
+        assert_eq!(links.click("\u{202E} x: a \u{200B} "), refused("x: a"));
         assert_eq!(
             links.click("https://a.example/"),
             Some(WebViewEvent::LinkClicked("https://a.example/".to_owned()))
@@ -278,7 +319,14 @@ mod tests {
     #[test]
     fn a_link_to_nothing_reports_nothing() {
         let links = LinkSchemes::default();
-        for href in ["", "  \t\n", "\u{0}\u{1}", " \u{202E}\u{200B}"] {
+        for href in [
+            "",
+            "  \t\n",
+            "\u{0}\u{1}",
+            " \u{202E}\u{200B}",
+            " \u{202E} \u{200B}",
+            "\u{A0}\u{3000}",
+        ] {
             assert_eq!(links.click(href), None, "{href:?}");
         }
     }
@@ -295,6 +343,8 @@ mod tests {
             panic!("a refused click reports the href");
         };
         assert_eq!(shown.chars().count(), MAX_REFUSED_HREF_CHARS + 1);
+        let padded = format!("{exact}{}", " ".repeat(1000));
+        assert_eq!(links.click(&padded), refused(&exact));
         assert!(!shown.chars().any(char::is_control));
     }
 
