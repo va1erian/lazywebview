@@ -40,7 +40,7 @@ use crate::dom::{QuirksMode, known};
 use crate::geom::Size;
 use crate::limits::clamp_px;
 use crate::style::computed::LengthAuto;
-use crate::style::{ComputedStyle, Display, Float, Overflow, StyleId};
+use crate::style::{Clear, ComputedStyle, Display, Float, Overflow, StyleId};
 
 /// C1's per-render memo, held by the [`LayoutContext`].
 #[derive(Debug, Default)]
@@ -55,28 +55,18 @@ pub struct Cache {
 }
 
 /// The intrinsic widths of a block container (a block, a table cell or a
-/// caption): its inline content's, or its widest child's contribution
-/// ([`sizing::contribution`]), plus its own borders and paddings.
+/// caption): its inline content's, or its block children's
+/// ([`block_children_widths`]), plus its own borders and paddings.
 pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
     let styles = cx.styles;
-    let boxes = cx.boxes;
-    let Some(container) = boxes.get(id) else {
+    let Some(container) = cx.boxes.get(id) else {
         return IntrinsicWidths::default();
     };
     let style = styles.get(container.style);
     let content = if container.inline_content {
         inline::intrinsic_widths(cx, id)
     } else {
-        let mut widest = IntrinsicWidths::default();
-        for child in boxes.children(id) {
-            if matches!(boxes.get(child).map(|b| b.kind), Some(BoxKind::Marker(_))) {
-                continue;
-            }
-            let contribution = sizing::contribution(cx, child);
-            widest.min = widest.min.max(contribution.min);
-            widest.max = widest.max.max(contribution.max);
-        }
-        widest
+        block_children_widths(cx, id)
     };
     let border = sizing::border(style);
     let padding = sizing::padding(style, 0.0);
@@ -85,6 +75,55 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
         min: clamp_px(content.min + extras),
         max: clamp_px(content.max + extras),
     }
+}
+
+/// The widths of block children ([`sizing::contribution`]): min-content is
+/// the widest child's; for max-content, floats in a row sit side by side,
+/// as Blink measures them (`block-float-intrinsic-width`). A float, or a
+/// box that establishes a formatting context, goes beside the floats
+/// before it unless it clears them; an in-flow block starts a new row.
+fn block_children_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
+    let (boxes, styles) = (cx.boxes, cx.styles);
+    let mut widths = IntrinsicWidths::default();
+    let (mut left, mut right) = (0.0f32, 0.0f32);
+    for child in boxes.children(id) {
+        let Some(child_box) = boxes.get(child) else {
+            continue;
+        };
+        if matches!(child_box.kind, BoxKind::Marker(_)) {
+            continue;
+        }
+        let style = styles.get(child_box.style);
+        let beside_floats = style.float != Float::None
+            || matches!(child_box.kind, BoxKind::Table | BoxKind::Replaced)
+            || establishes_formatting_context(style);
+        if beside_floats {
+            widths.max = widths.max.max(clamp_px(left + right));
+            if matches!(style.clear, Clear::Left | Clear::Both) {
+                left = 0.0;
+            }
+            if matches!(style.clear, Clear::Right | Clear::Both) {
+                right = 0.0;
+            }
+        }
+        let contribution = sizing::contribution(cx, child);
+        widths.min = widths.min.max(contribution.min);
+        match style.float {
+            Float::Left => left = clamp_px(left + contribution.max),
+            Float::Right => right = clamp_px(right + contribution.max),
+            Float::None => {
+                let floats = clamp_px(left + right);
+                let beside = if beside_floats { floats } else { 0.0 };
+                widths.max = widths
+                    .max
+                    .max(floats)
+                    .max(clamp_px(beside + contribution.max));
+                (left, right) = (0.0, 0.0);
+            }
+        }
+    }
+    widths.max = widths.max.max(clamp_px(left + right));
+    widths
 }
 
 /// Lays out a block container that establishes a formatting context in

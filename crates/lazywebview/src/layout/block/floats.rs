@@ -104,7 +104,11 @@ pub(super) fn float(
     floats.hold(float);
     if !cursor.is_open() {
         let corner = container.corner(cursor.content_top());
-        release(floats, cursor.position(), corner, kids);
+        // Nothing else is held once the top is resolved, so this places
+        // only this float: below the floats it clears (§9.5.1 rule 10). A
+        // held one ignores its `clear`.
+        let top = floats.clear(style.clear, cursor.position());
+        release(floats, top, corner, kids);
     }
 }
 
