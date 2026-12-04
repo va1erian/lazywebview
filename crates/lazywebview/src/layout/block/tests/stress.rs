@@ -156,7 +156,9 @@ fn floats_held_in_open_tops_are_each_placed_once() {
 
 #[test]
 fn lines_moving_down_past_many_floats_stay_linear() {
-    const FLOATS: usize = 5_000;
+    // Each line searches the float bands from its own top: searching from
+    // the first band would make this hundreds of millions of steps.
+    const FLOATS: usize = 20_000;
     let mut page = Page::new();
     let p = page.element(page.body, known::P, |s| s.width = px(300.0));
     for _ in 0..FLOATS {

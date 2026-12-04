@@ -71,6 +71,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "block-float-held-percent-edge.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.8,
+  "text": 1.0
+ },
+ "block-float-held-percent-edge.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.8,
+  "text": 1.0
+ },
+ "block-float-held-percent-edge.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.8,
+  "text": 1.0
+ },
+ "block-float-held-percent-edge.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.8,
+  "text": 1.0
+ },
  "block-float-held.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -834,6 +858,30 @@
   "text": 1.0
  },
  "inline-font-sizes.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-alt-block.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-alt-block.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-alt-block.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-images-alt-block.800.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,

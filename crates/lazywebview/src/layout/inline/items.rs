@@ -115,8 +115,9 @@ impl Items {
 
     /// Whether the items make a line box (CSS 2.1 §9.4.2): text other than
     /// white space that collapses, an atomic inline, a break, or an inline
-    /// box with horizontal margins, borders or paddings. Floats make none.
-    pub fn make_a_line(&self, styles: &Styles) -> bool {
+    /// box with horizontal margins, borders or paddings, percentages of
+    /// `base`. Floats make none.
+    pub fn make_a_line(&self, styles: &Styles, base: f32) -> bool {
         self.items.iter().any(|item| {
             let style = styles.get(item.style);
             match item.kind {
@@ -126,17 +127,17 @@ impl Items {
                     !(collapse && text.chars().all(|c| c == ' '))
                 }
                 ItemKind::Atomic | ItemKind::Break | ItemKind::Newline => true,
-                ItemKind::Open | ItemKind::Close => has_inline_edges(style),
+                ItemKind::Open | ItemKind::Close => has_inline_edges(style, base),
                 ItemKind::Float => false,
             }
         })
     }
 }
 
-fn has_inline_edges(style: &ComputedStyle) -> bool {
+fn has_inline_edges(style: &ComputedStyle, base: f32) -> bool {
     let border = sizing::border(style);
-    let padding = sizing::padding(style, 0.0);
-    let margin = |m| sizing::length_or_zero(m, 0.0) != 0.0;
+    let padding = sizing::padding(style, base);
+    let margin = |m| sizing::length_or_zero(m, base) != 0.0;
     [border.left, border.right, padding.left, padding.right]
         .into_iter()
         .any(|edge| edge != 0.0)

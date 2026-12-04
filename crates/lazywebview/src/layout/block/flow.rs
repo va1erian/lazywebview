@@ -362,7 +362,8 @@ fn lines(
     let start = kids.len();
     // Floats waiting for the top go on the first line, if there is one;
     // with none, this content's own floats wait too.
-    let hold = cursor.is_open() && !inline::has_line(cx, container.id);
+    let hold =
+        cursor.is_open() && !inline::has_line(cx, container.id, container.frame.content_width());
     if !hold {
         // Offsets from the content box, which the loop below moves.
         let top = cursor.position();

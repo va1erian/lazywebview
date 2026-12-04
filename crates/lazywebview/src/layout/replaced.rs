@@ -254,7 +254,13 @@ fn alt_width(
     horizontal_extras: f32,
 ) -> f32 {
     if is_block_level(style) {
-        return sizing::frame(cx, id, space).content_width();
+        // Sized like a block whatever space it is laid out in: block layout
+        // asks images to fit their content, which suits a loaded one.
+        let block = Space {
+            sizing: Sizing::Stretch,
+            ..space
+        };
+        return sizing::frame(cx, id, block).content_width();
     }
     let base = space.containing_width;
     let margins = sizing::length_or_zero(style.margin.left, base)

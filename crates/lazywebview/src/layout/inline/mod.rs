@@ -113,10 +113,11 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, container: BoxId) -> Intrins
 
 /// Whether the inline content of `container` makes a line box
 /// ([`Items::make_a_line`]): one with only floats and collapsed white space
-/// lets the margins around it collapse through.
-pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId) -> bool {
+/// lets the margins around it collapse through. Percentages resolve against
+/// `width`, as when the lines are laid out.
+pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId, width: f32) -> bool {
     let prepared = take(cx, container);
-    let found = prepared.items.make_a_line(cx.styles);
+    let found = prepared.items.make_a_line(cx.styles, width);
     put_back(cx, prepared, container);
     found
 }
