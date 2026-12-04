@@ -209,6 +209,8 @@ impl Breaker {
         let mut content = false;
         let mut overflowing = false;
         let mut forced = false;
+        // Where the spaces ending the content so far start.
+        let mut spaces_from: Option<f32> = None;
         while let Some(piece) = cx.prepared.pieces.get(self.position) {
             let Piece { item, kind } = piece;
             let item = *item;
@@ -218,7 +220,15 @@ impl Breaker {
                         .partial
                         .filter(|&(at, _)| at > word.text.start)
                         .unwrap_or((word.text.start, word.width));
-                    if !overflowing && x + body > available + EPSILON {
+                    // A word of spaces alone never starts a line: it hangs
+                    // with the spaces before it, edges between them too.
+                    let spaces_only = start >= word.body_end;
+                    let end = if spaces_only {
+                        spaces_from.unwrap_or(x)
+                    } else {
+                        x
+                    };
+                    if !overflowing && end + body > available + EPSILON {
                         if let Some(at) = mark {
                             self.rewind(cx, at, out);
                             break;
@@ -244,6 +254,9 @@ impl Breaker {
                     self.partial = None;
                     self.position += 1;
                     let width = clamp_px(body + word.space);
+                    if !spaces_only || spaces_from.is_none() {
+                        spaces_from = (word.space > 0.0).then_some(clamp_px(x + body));
+                    }
                     out.push(Placed {
                         item,
                         kind: Kind::Text(start..word.text.end),
@@ -276,6 +289,7 @@ impl Breaker {
                     });
                     x = clamp_px(x + width);
                     content = true;
+                    spaces_from = None;
                     if tab.break_after {
                         if overflowing {
                             self.take_ends(cx, out);
@@ -304,6 +318,7 @@ impl Breaker {
                     });
                     x = clamp_px(x + width);
                     content = true;
+                    spaces_from = None;
                     if *break_after {
                         if overflowing {
                             self.take_ends(cx, out);

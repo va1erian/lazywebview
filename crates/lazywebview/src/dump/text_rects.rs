@@ -58,7 +58,20 @@ impl OpenLine {
         host: &mut dyn Host,
         emit: &mut dyn FnMut(NodeId, Rect),
     ) {
-        let last = self.texts.len().saturating_sub(1);
+        let last = self
+            .texts
+            .iter()
+            .rposition(|&(id, _, _)| {
+                fragments
+                    .get(id)
+                    .is_some_and(|fragment| match &fragment.kind {
+                        FragmentKind::Text { text, .. } => {
+                            !fragments.text(text).trim_matches(' ').is_empty()
+                        }
+                        _ => false,
+                    })
+            })
+            .unwrap_or(0);
         for (index, &(id, node, rect)) in self.texts.iter().enumerate() {
             let Some(fragment) = fragments.get(id) else {
                 continue;
@@ -93,7 +106,12 @@ impl OpenLine {
             };
             let trail_width = if index == last && trailing > 0 {
                 let width = spaces_width(trailing);
-                if self.hangs(rect, width) { width } else { 0.0 }
+                let followed = index + 1 < self.texts.len();
+                if self.hangs(rect, width, followed) {
+                    width
+                } else {
+                    0.0
+                }
             } else {
                 0.0
             };
@@ -117,19 +135,29 @@ impl OpenLine {
         }
     }
 
-    /// Whether the trailing spaces of the line's last fragment, `width` wide
-    /// at the end of `rect`, are a fragment of their own: after a soft wrap
+    /// Whether the trailing spaces of the line's last fragment with text
+    /// other than spaces, `width` wide at the end of `rect`, are a fragment
+    /// of their own. When fragments of spaces alone follow, only if the
+    /// line's text overflows it: Chrome hangs them all then
+    /// (`inline-pre-wrap-hanging-spaces`), else keeps the spaces with
+    /// their word (`inline-text-rects`). Otherwise after a soft wrap
     /// always, and at the end of a paragraph when they overhang the line
     /// that the text before them fits in. Spaces before a forced break stay
     /// with their word.
-    fn hangs(&self, rect: Rect, width: f32) -> bool {
+    fn hangs(&self, rect: Rect, width: f32, followed: bool) -> bool {
         if self.forced_break {
             return false;
+        }
+        let edge = self.rect.x + self.rect.width + EPSILON;
+        if followed {
+            return self
+                .texts
+                .last()
+                .is_some_and(|&(_, _, text)| text.x + text.width > edge);
         }
         if self.soft_wrapped {
             return true;
         }
-        let edge = self.rect.x + self.rect.width + EPSILON;
         let right = rect.x + rect.width;
         right > edge && right - width <= edge
     }
