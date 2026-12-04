@@ -1,4 +1,28 @@
 {
+ "block-absolute-auto-margins.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.7143,
+  "text": 1.0
+ },
+ "block-absolute-auto-margins.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 0.7143,
+  "text": 1.0
+ },
+ "block-absolute-insets.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-insets.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "block-absolute-static-position.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -410,6 +434,18 @@
   "dom": 1.0,
   "layout": 1.0,
   "pixel": 0.9987,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-relative-offsets.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-relative-offsets.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -1941,11 +1977,23 @@
   "style": 1.0,
   "text": 1.0
  },
+ "paint-empty-cells-hide.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "paint-empty-cells-hide.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "paint-hidden-preheader-variants.480.fixed": {
   "dom": 1.0,
-  "layout": 0.9167,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.8889
+  "text": 1.0
  },
  "paint-hidden-preheader-variants.480.real": {
   "dom": 1.0,
@@ -1956,9 +2004,9 @@
  },
  "paint-hidden-preheader-variants.800.fixed": {
   "dom": 1.0,
-  "layout": 0.9167,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.8889
+  "text": 1.0
  },
  "paint-hidden-preheader-variants.800.real": {
   "dom": 1.0,

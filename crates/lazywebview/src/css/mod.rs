@@ -26,12 +26,14 @@ mod length;
 mod longhand;
 pub mod media;
 mod named_colors;
+mod offsets;
 mod parser;
 pub mod property;
 pub mod selector;
 mod selector_parse;
 mod shorthand;
 mod supports;
+mod text_decoration;
 mod tokens;
 pub mod value;
 

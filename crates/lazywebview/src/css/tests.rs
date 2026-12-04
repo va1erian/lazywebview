@@ -393,3 +393,56 @@ fn hostile_declaration_blocks_do_not_panic() {
     let deep = format!("width: {}1px{}", "calc(".repeat(1000), ")".repeat(1000));
     assert!(parse(&deep).is_empty());
 }
+
+#[test]
+fn insets_and_the_inset_shorthand() {
+    assert_eq!(value_of("top: auto", P::Top), Some(keyword(K::Auto)));
+    assert_eq!(value_of("left: -9999px", P::Left), Some(px(-9999.0)));
+    assert_eq!(
+        value_of("right: 10%", P::Right),
+        Some(Value::Length(SpecifiedLength::percent(10.0)))
+    );
+    assert_eq!(value_of("bottom: red", P::Bottom), None);
+    let sides = |css| {
+        parse(css)
+            .into_iter()
+            .map(|d| (d.property, d.value))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sides("inset: 1px 2px 3px"),
+        vec![
+            (P::Top, px(1.0)),
+            (P::Right, px(2.0)),
+            (P::Bottom, px(3.0)),
+            (P::Left, px(2.0)),
+        ]
+    );
+    assert_eq!(parse("inset: 0").len(), 4);
+}
+
+#[test]
+fn z_index_takes_integers_and_auto() {
+    assert_eq!(
+        value_of("z-index: -3", P::ZIndex),
+        Some(Value::Number(-3.0))
+    );
+    assert_eq!(value_of("z-index: auto", P::ZIndex), Some(keyword(K::Auto)));
+    assert_eq!(value_of("z-index: 1.5", P::ZIndex), None);
+}
+
+#[test]
+fn text_overflow_and_empty_cells_keywords() {
+    assert_eq!(
+        value_of("text-overflow: ellipsis", P::TextOverflow),
+        Some(keyword(K::Ellipsis))
+    );
+    assert_eq!(value_of("text-overflow: '…'", P::TextOverflow), None);
+    assert_eq!(
+        value_of("empty-cells: hide", P::EmptyCells),
+        Some(keyword(K::Hide))
+    );
+    assert!(P::EmptyCells.inherited());
+    assert!(!P::TextOverflow.inherited());
+    assert!(!P::Top.inherited());
+}

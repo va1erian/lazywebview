@@ -148,6 +148,7 @@ pub struct Inherited {
     pub list_style_position: ListStylePosition,
     pub border_collapse: BorderCollapse,
     pub caption_side: CaptionSide,
+    pub empty_cells: EmptyCells,
     /// Horizontal and vertical `border-spacing`, px.
     pub border_spacing: [f32; 2],
 }
@@ -158,6 +159,11 @@ pub struct ComputedStyle {
     pub inherited: Inherited,
     pub display: Display,
     pub position: Position,
+    /// `top`, `right`, `bottom` and `left`; percentages are kept, as their
+    /// base is the containing block.
+    pub inset: Edges<LengthAuto>,
+    /// `z-index`; `None` is `auto`.
+    pub z_index: Option<i32>,
     pub float: Float,
     pub clear: Clear,
     pub overflow_x: Overflow,
@@ -198,6 +204,7 @@ pub struct ComputedStyle {
     pub opacity: f32,
     pub text_decoration_line: TextDecorationLine,
     pub object_fit: ObjectFit,
+    pub text_overflow: TextOverflow,
 }
 
 const BLACK: Color = Color {
@@ -241,6 +248,7 @@ impl Inherited {
         list_style_position: ListStylePosition::Outside,
         border_collapse: BorderCollapse::Separate,
         caption_side: CaptionSide::Top,
+        empty_cells: EmptyCells::Show,
         border_spacing: [0.0, 0.0],
     };
 }
@@ -251,6 +259,8 @@ impl ComputedStyle {
         inherited: Inherited::INITIAL,
         display: Display::Inline,
         position: Position::Static,
+        inset: edges(LengthAuto::Auto),
+        z_index: None,
         float: Float::None,
         clear: Clear::None,
         overflow_x: Overflow::Visible,
@@ -284,6 +294,7 @@ impl ComputedStyle {
             line_through: false,
         },
         object_fit: ObjectFit::Fill,
+        text_overflow: TextOverflow::Clip,
     };
 
     /// A child's starting point: the parent's inherited properties, every

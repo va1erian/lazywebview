@@ -120,6 +120,13 @@ properties! {
     ListStyleType = "list-style-type", true;
     ListStylePosition = "list-style-position", true;
     ObjectFit = "object-fit", false;
+    Top = "top", false;
+    Right = "right", false;
+    Bottom = "bottom", false;
+    Left = "left", false;
+    ZIndex = "z-index", false;
+    TextOverflow = "text-overflow", false;
+    EmptyCells = "empty-cells", true;
 }
 
 #[cfg(test)]

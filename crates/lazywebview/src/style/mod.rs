@@ -34,6 +34,8 @@ mod winners;
 #[cfg(test)]
 mod cascade_tests;
 #[cfg(test)]
+mod position_tests;
+#[cfg(test)]
 mod test_dom;
 
 pub use computed::{BackgroundId, ComputedStyle, FontFamilyId};

@@ -14,6 +14,7 @@ use super::color::parse_color;
 use super::font::{font_family_value, font_style, font_weight, line_height};
 use super::image::{PositionItem, edge_percent, offset_from, parse_image, position_item};
 use super::length::{LengthRules, parse_length, parse_number_or_percentage};
+use super::offsets::{inset_side, z_index};
 use super::property::PropertyId;
 use super::tokens::{Context, PResult, expect_keyword, invalid, keyword_of, try_keyword};
 use super::value::{DecorationLines, Keyword, LengthOrAuto, SpecifiedLength, Value};
@@ -226,6 +227,10 @@ pub fn parse_longhand(
             input,
             &[K::Fill, K::Contain, K::Cover, K::None, K::ScaleDown],
         ),
+        P::Top | P::Right | P::Bottom | P::Left => inset_side(input, quirks),
+        P::ZIndex => z_index(input),
+        P::TextOverflow => keyword(input, &[K::Clip, K::Ellipsis]),
+        P::EmptyCells => keyword(input, &[K::Show, K::Hide]),
     }
 }
 

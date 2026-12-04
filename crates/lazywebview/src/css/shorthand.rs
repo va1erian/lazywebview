@@ -13,6 +13,7 @@ use super::font::font;
 use super::image::{PositionItem, parse_image, position_item, resolve_position};
 use super::length::{LengthRules, parse_length};
 use super::longhand::{LINE_STYLES, line_width, list_style_type};
+use super::offsets::{INSETS, inset_side};
 use super::property::PropertyId;
 use super::tokens::{Context, PResult, expect_keyword, invalid, lower, try_keyword};
 use super::value::{Keyword, LengthOrAuto, SpecifiedLength, Value};
@@ -43,6 +44,7 @@ pub enum Shorthand {
     Font,
     ListStyle,
     TextDecoration,
+    Inset,
     Overflow,
     /// `white-space-collapse`, folded into `white-space` on the assumption
     /// that `text-wrap-mode` keeps its initial `wrap`.
@@ -135,6 +137,7 @@ impl Shorthand {
             "font" => S::Font,
             "list-style" => S::ListStyle,
             "text-decoration" | "-webkit-text-decoration" => S::TextDecoration,
+            "inset" => S::Inset,
             "overflow" => S::Overflow,
             "white-space-collapse" => S::WhiteSpaceCollapse,
             _ => return None,
@@ -173,6 +176,7 @@ impl Shorthand {
             S::Font => &FONT,
             S::ListStyle => &[P::ListStyleType, P::ListStylePosition],
             S::TextDecoration => &[P::TextDecorationLine],
+            S::Inset => &INSETS,
             S::Overflow => &[P::OverflowX, P::OverflowY],
             S::WhiteSpaceCollapse => &[P::WhiteSpace],
         }
@@ -224,7 +228,8 @@ impl Shorthand {
             }
             S::Font => font(input, context, &mut emit),
             S::ListStyle => list_style(input, context, &mut emit),
-            S::TextDecoration => text_decoration(input, context, &mut emit),
+            S::TextDecoration => super::text_decoration::text_decoration(input, context, &mut emit),
+            S::Inset => four_sides(input, &INSETS, |i| inset_side(i, quirks), &mut emit),
             S::Overflow => {
                 let x = super::longhand::parse_longhand(P::OverflowX, input, context)?;
                 let y = match input
@@ -254,7 +259,7 @@ impl Shorthand {
     }
 }
 
-type Emit<'a> = dyn FnMut(PropertyId, Value) + 'a;
+pub(super) type Emit<'a> = dyn FnMut(PropertyId, Value) + 'a;
 
 fn style(input: &mut Parser<'_>) -> PResult<Value> {
     expect_keyword(input, LINE_STYLES).map(Value::Keyword)
@@ -438,63 +443,5 @@ fn list_style(input: &mut Parser<'_>, context: Context<'_>, emit: &mut Emit<'_>)
         P::ListStylePosition,
         Value::Keyword(position.unwrap_or(K::Outside)),
     );
-    Ok(())
-}
-
-/// `text-decoration: <line> || <style> || <color> || <thickness>`; only
-/// the line is kept (paint draws solid lines in the text colour).
-fn text_decoration(
-    input: &mut Parser<'_>,
-    context: Context<'_>,
-    emit: &mut Emit<'_>,
-) -> PResult<()> {
-    let mut line = None;
-    let mut decoration_style = false;
-    let mut color = false;
-    let mut thickness = false;
-    loop {
-        if line.is_none()
-            && let Ok(value) = input
-                .try_parse(|i| super::longhand::parse_longhand(P::TextDecorationLine, i, context))
-        {
-            line = Some(value);
-        } else if !decoration_style
-            && input
-                .try_parse(|i| {
-                    let ident = i.expect_ident_cloned()?;
-                    let styles = ["solid", "double", "dotted", "dashed", "wavy"];
-                    if styles.iter().any(|s| ident.eq_ignore_ascii_case(s)) {
-                        Ok(())
-                    } else {
-                        invalid()
-                    }
-                })
-                .is_ok()
-        {
-            decoration_style = true;
-        } else if !color && input.try_parse(|i| parse_color(i, context)).is_ok() {
-            color = true;
-        } else if !thickness
-            && input
-                .try_parse(|i| {
-                    if i.try_parse(|i| i.expect_ident_matching("from-font"))
-                        .is_ok()
-                    {
-                        return Ok(());
-                    }
-                    parse_length(i, LengthRules::NON_NEGATIVE).map(|_| ())
-                })
-                .is_ok()
-        {
-            thickness = true;
-        } else {
-            break;
-        }
-    }
-    if line.is_none() && !decoration_style && !color && !thickness {
-        return invalid();
-    }
-    let none = Value::Decoration(super::value::DecorationLines::default());
-    emit(P::TextDecorationLine, line.unwrap_or(none));
     Ok(())
 }

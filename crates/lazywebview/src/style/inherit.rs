@@ -83,5 +83,12 @@ pub fn copy(property: PropertyId, from: &ComputedStyle, to: &mut ComputedStyle) 
         P::ListStyleType => target.list_style_type = source.list_style_type,
         P::ListStylePosition => target.list_style_position = source.list_style_position,
         P::ObjectFit => to.object_fit = from.object_fit,
+        P::Top => to.inset.top = from.inset.top,
+        P::Right => to.inset.right = from.inset.right,
+        P::Bottom => to.inset.bottom = from.inset.bottom,
+        P::Left => to.inset.left = from.inset.left,
+        P::ZIndex => to.z_index = from.z_index,
+        P::TextOverflow => to.text_overflow = from.text_overflow,
+        P::EmptyCells => target.empty_cells = source.empty_cells,
     }
 }

@@ -42,6 +42,7 @@ mod image;
 mod order;
 mod own;
 mod painter;
+mod relative;
 mod scene;
 mod table;
 mod text;
@@ -52,6 +53,8 @@ mod text;
 mod tests;
 
 pub(crate) use painter::Resources;
+#[cfg(feature = "dump")]
+pub(crate) use relative::walk as walk_with_relative_offsets;
 
 use crate::display_list::{DisplayList, DisplayListBuilder};
 use crate::dom::Document;

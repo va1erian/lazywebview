@@ -44,8 +44,22 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   Chrome wraps each run of cells in an anonymous table and lays the text on
   its own line, we keep everything on one line.
   `table-orphan-cells-text-between` (0.36).
-- `position: absolute` is laid out in flow, so a `left: -9999px` preheader
-  takes a line. `paint-hidden-preheader-variants` (0.5).
+- Out-of-flow boxes (`layout/block/positioned.rs`) only see their parent
+  container, so a positioned ancestor further up is taken to be the
+  container (right for a wrapper `div` as wide as it), the offset inside a
+  formatting context that is not the root's is measured from that context's
+  origin, `bottom` and a percentage height against an `auto`-high containing
+  block use what is laid out so far (exact when the box is its last child),
+  and a box with `top` and `bottom` and an `auto` height keeps its content
+  height. `auto` margins of such a box are used by its offset but the fragment
+  reports 0 (`sizing::inline_margins`): `block-absolute-auto-margins` (style
+  0.71).
+- `position: relative` is applied when the fragment tree is read (paint and
+  dump), not in layout: nothing reads the shifted box from the fragments
+  (`page_size`, a host's own hit test). `block-relative-offsets` is exact.
+- `text-overflow: ellipsis` is in the computed style and not laid out:
+  inline must clip the line and emit the visible part and the ellipsis as
+  Chrome's text rectangles. `inline-long-url-word-break` (text 0.89).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
 - An empty inline beside a float whose padding or margin is a percentage:
   the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
