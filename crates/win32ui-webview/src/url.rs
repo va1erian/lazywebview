@@ -29,7 +29,8 @@ pub fn image_source(url: &str) -> Option<ImageSource<'_>> {
 
 /// The `href` of a clicked link if the host may hand it on, trimmed;
 /// `None` for `javascript:`, `file:`, UNC and every scheme that is not web
-/// or mail.
+/// or mail. A view adds its host's own schemes on top
+/// ([`LinkSchemes`](crate::links::LinkSchemes)).
 pub fn link_target(href: &str) -> Option<&str> {
     let href = trim(href);
     (!href.chars().any(char::is_control)
@@ -43,7 +44,7 @@ pub fn link_target(href: &str) -> Option<&str> {
 /// URL, so `" file:///c"` is a file URL; trimming first keeps the prefix
 /// test honest. Tabs and newlines inside the scheme make it fail the prefix
 /// test, which refuses it.
-fn trim(url: &str) -> &str {
+pub(crate) fn trim(url: &str) -> &str {
     url.trim_matches(|c: char| c <= ' ')
 }
 

@@ -21,6 +21,7 @@ use win32ui::{Color, CustomWidget, Hwnd, Input, Rect, Renderer, Theme, WidgetCx}
 use crate::fonts::Fonts;
 use crate::images::{ImageStore, Wake};
 use crate::limits::MAX_IMAGE_REQUESTS;
+use crate::links::LinkSchemes;
 use crate::paint::{Painter, Scene};
 use crate::selection::Selection;
 use crate::worker::{Job, Rendered, Worker};
@@ -29,8 +30,20 @@ use crate::worker::{Job, Rendered, Worker};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebViewEvent {
     /// The user clicked a link whose target is safe to hand on (`http`,
-    /// `https`, `mailto`, `tel`); the host decides what to do with it.
+    /// `https`, `mailto`, `tel`, or a scheme the host added with
+    /// `WebView::set_link_schemes`); the host decides what to do with it.
     LinkClicked(String),
+    /// The user clicked a link the view will not hand on: another scheme
+    /// (`javascript:`, `file:`), a local or relative path, a `#fragment`, or
+    /// a target holding control characters. The text is the `href` made fit
+    /// to show: control and invisible formatting characters dropped, cut to
+    /// [`MAX_REFUSED_HREF_CHARS`](crate::limits::MAX_REFUSED_HREF_CHARS)
+    /// with an ellipsis. It is for telling the user, never for opening.
+    LinkRefused(String),
+    /// The render thread could not be started, so no page will ever be laid
+    /// out and the view stays blank; the text says why. Raised once, while
+    /// the view is being created.
+    RenderFailed(String),
 }
 
 /// How long frames took, for judging scrolling.
@@ -88,6 +101,7 @@ pub(super) struct State {
     pub wheel_rest: f32,
     pub background: Color,
     pub scheme: ColorScheme,
+    pub links: LinkSchemes,
     pub selection: Option<Selection>,
     pub drag: Option<Drag>,
     pub seen_arrivals: u64,
@@ -135,6 +149,7 @@ impl WebWidget {
                 wheel_rest: 0.0,
                 background: Color::rgb(255, 255, 255),
                 scheme: ColorScheme::Light,
+                links: LinkSchemes::default(),
                 selection: None,
                 drag: None,
                 seen_arrivals: 0,
@@ -201,6 +216,15 @@ impl WebWidget {
         let mut state = self.state.borrow_mut();
         state.scheme = scheme;
         state.requested = (0.0, 0.0);
+    }
+
+    pub fn set_link_schemes(&self, links: LinkSchemes) {
+        self.state.borrow_mut().links = links;
+    }
+
+    /// Why there is no render thread, if it could not be started.
+    pub fn render_failure(&self) -> Option<&str> {
+        self.worker.failure()
     }
 
     pub fn frame_stats(&self) -> FrameStats {
