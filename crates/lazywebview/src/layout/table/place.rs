@@ -9,7 +9,6 @@ use super::Prepared;
 use super::cell::LaidCell;
 use super::grid::Cell;
 use super::rows::{Row, content_offset};
-use super::still;
 use crate::geom::{Edges, Point, Size};
 use crate::layout::block::containing;
 use crate::layout::context::{Baselines, Laid, LayoutContext};
@@ -136,6 +135,7 @@ pub fn table(
             width: p.row_width,
             height,
         };
+        containing::resolve_within(cx, group.id, Edges::default(), size, &mut group_kids, 0);
         let fragment = push_box(cx, group.id, BoxEdges::default(), size, &group_kids);
         kids.push(Child {
             offset: Point {
@@ -147,6 +147,9 @@ pub fn table(
         group_end = top + height;
     }
     let size = Size { width, height };
+    // Probed: a table's padding box holds its captions
+    // (`block-absolute-positioned-table`).
+    containing::resolve_within(cx, id, table.border, size, &mut kids, 0);
     let fragment = push_box(cx, id, edges, size, &kids);
     let first = p.rows.first().map(|_| row_baseline(table, p, cells, 0));
     let last = p
@@ -185,46 +188,32 @@ fn row_fragments(
     let mut row_kids = Vec::new();
     let mut content = Vec::new();
     let mut fragments = Vec::with_capacity(table.grid.rows.len());
-    let mut cell_index = 0;
     for (index, &row) in table.grid.rows.iter().enumerate() {
         row_kids.clear();
-        while let Some((cell, laid)) = placed.next_if(|(cell, _)| cell.row == index) {
-            let (laid, &painted) = laid;
-            let at_row_height = table
-                .percent_content
-                .get(cell_index)
-                .copied()
-                .unwrap_or(false);
-            cell_index += 1;
-            row_kids.push(cell_fragment(
-                cx,
-                cell,
-                laid,
-                painted,
-                at_row_height,
-                p,
-                &mut content,
-            ));
+        while let Some((cell, (laid, &painted))) = placed.next_if(|(cell, _)| cell.row == index) {
+            row_kids.push(cell_fragment(cx, cell, laid, painted, p, &mut content));
         }
         let size = Size {
             width: p.row_width,
             height: p.rows.get(index).map_or(0.0, |r| r.height),
         };
+        containing::resolve_within(cx, row, Edges::default(), size, &mut row_kids, 0);
         fragments.push(push_box(cx, row, BoxEdges::default(), size, &row_kids));
     }
     fragments
 }
 
 /// Re-pushes a cell's fragment at its final size, its content moved from
-/// block layout's geometry to the table's and down by its alignment.
-/// `at_row_height`: the cell was laid out at its row's height, so the
-/// `absolute` boxes it placed are against its final padding box already.
+/// block layout's geometry to the table's and down by its alignment, and
+/// places the `absolute` boxes it is the containing block of against its
+/// final padding box: those at their static position move with the
+/// content (`block-absolute-cell-static-position`), those placed by an
+/// inset do not (`block-absolute-positioned-cell`).
 fn cell_fragment(
     cx: &mut LayoutContext<'_>,
     cell: &Cell,
     laid: &LaidCell,
     painted: Edges<f32>,
-    at_row_height: bool,
     p: &Placement<'_>,
     content: &mut Vec<Child>,
 ) -> Child {
@@ -246,14 +235,9 @@ fn cell_fragment(
         },
         fragment: kid.fragment,
     }));
-    if at_row_height
-        && down != 0.0
-        && containing::is_containing_block(cx, cell.id)
-        && let Some(held) = still::hold(cx, content, down)
-    {
-        *content = held;
-    }
-    let fragment = push_box(cx, cell.id, edges, Size { width, height }, content);
+    let size = Size { width, height };
+    containing::resolve_within(cx, cell.id, laid.border, size, content, 0);
+    let fragment = push_box(cx, cell.id, edges, size, content);
     Child {
         offset: Point {
             x: left - p.row_left,

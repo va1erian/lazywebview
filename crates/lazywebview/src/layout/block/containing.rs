@@ -20,9 +20,11 @@
 //! further up while an anchor below it is still waiting.
 //!
 //! The owner of an anchor is decided in the box tree ([`owner`]). A
-//! positioned box that is not a block container (a table, a row, an
-//! inline) cannot place anything: the block containers right inside it (its
-//! cells, say) stand in for it. An anchor that ended up outside its owner's
+//! positioned table, row group or row places its boxes itself once its
+//! geometry is final (`layout/table/place.rs`), and so does a cell, whose
+//! final size only its table knows. A positioned inline cannot place
+//! anything: the block containers right inside it stand in for it. An
+//! anchor that ended up outside its owner's
 //! fragment (a float released into an ancestor) is placed against the
 //! owner's fragment if the search met it, and the viewport places whatever
 //! is left, so no box is lost.
@@ -31,7 +33,7 @@ use std::collections::HashMap;
 
 use super::positioned::{self, ContainingBlock};
 use super::sizing::Frame;
-use crate::geom::{Point, Size};
+use crate::geom::{Edges, Point, Size};
 use crate::layout::context::LayoutContext;
 use crate::layout::fragment::{Child, FragmentId, FragmentKind};
 use crate::layout::tree::{BoxId, BoxKind};
@@ -39,32 +41,35 @@ use crate::limits::clamp_px;
 use crate::style::{Direction, Position, StyleId};
 
 /// Whether `id` places the `absolute` boxes in it: a positioned block
-/// container, or one standing in for a positioned box of another kind.
+/// container, table, row group or row, or a block container standing in
+/// for a positioned inline.
 pub(in crate::layout) fn is_containing_block(cx: &LayoutContext<'_>, id: BoxId) -> bool {
-    let is_block_container = |id| {
-        cx.boxes.get(id).is_some_and(|b| {
-            matches!(
-                b.kind,
-                BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
-            )
-        })
-    };
+    let kind = |id| cx.boxes.get(id).map(|b| b.kind);
     let positioned = |id| {
         cx.boxes
             .get(id)
             .is_some_and(|b| cx.styles.get(b.style).position != Position::Static)
     };
-    if !is_block_container(id) {
-        return false;
-    }
-    let mut at = Some(id);
-    while let Some(current) = at {
-        if positioned(current) {
-            return true;
+    match kind(id) {
+        // Chrome places against the table's padding box, captions
+        // included, and the row's or row group's box
+        // (`block-absolute-positioned-table`, `block-absolute-positioned-row`).
+        Some(BoxKind::Table | BoxKind::TableRowGroup | BoxKind::TableRow) => positioned(id),
+        Some(BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption) => {
+            let mut at = Some(id);
+            while let Some(current) = at {
+                if positioned(current) {
+                    return true;
+                }
+                at = cx
+                    .boxes
+                    .parent(current)
+                    .filter(|&p| kind(p) == Some(BoxKind::Inline));
+            }
+            false
         }
-        at = cx.boxes.parent(current).filter(|&p| !is_block_container(p));
+        _ => false,
     }
-    false
 }
 
 /// The box that places the out-of-flow box `id`: `None` for the viewport.
@@ -108,18 +113,30 @@ pub(super) fn resolve(
     kids: &mut Vec<Child>,
     start: usize,
 ) {
+    resolve_within(cx, id, frame.border, size, kids, start);
+}
+
+/// [`resolve`] for any box: its padding box is its `border` inside `size`.
+pub(in crate::layout) fn resolve_within(
+    cx: &mut LayoutContext<'_>,
+    id: BoxId,
+    border: Edges<f32>,
+    size: Size,
+    kids: &mut Vec<Child>,
+    start: usize,
+) {
     let tail = kids.get(start..).unwrap_or(&[]);
-    if !tail
-        .iter()
-        .any(|kid| cx.fragments.holds_absolute(kid.fragment))
-        || !is_containing_block(cx, id)
+    if !is_containing_block(cx, id)
+        || !tail
+            .iter()
+            .any(|kid| cx.fragments.holds_absolute(kid.fragment))
     {
         return;
     }
     let style = cx.boxes.get(id).map_or(StyleId(0), |b| b.style);
     let mut search = Search {
         own: Some(id),
-        block: padding_box(frame.border.left, frame.border.top, frame, size, cx, style),
+        block: padding_box(border.left, border.top, border, size, cx, style),
         seen: HashMap::new(),
     };
     let tail = tail.to_vec();
@@ -269,16 +286,10 @@ fn note_containing_block(
     if !is_containing_block(cx, layout_box) {
         return;
     }
-    let frame = Frame {
-        width: laid.size.width,
-        margin: edges.margin,
-        border: edges.border,
-        padding: edges.padding,
-    };
     let block = padding_box(
         clamp_px(at.x + edges.border.left),
         clamp_px(at.y + edges.border.top),
-        &frame,
+        edges.border,
         laid.size,
         cx,
         laid.style,
@@ -286,17 +297,16 @@ fn note_containing_block(
     search.seen.insert(layout_box, block);
 }
 
-/// The padding box of a box sized `size` with `frame`'s borders, its corner
-/// at `x`, `y`.
+/// The padding box of a box sized `size` with `border`, its corner at `x`,
+/// `y`.
 fn padding_box(
     x: f32,
     y: f32,
-    frame: &Frame,
+    border: Edges<f32>,
     size: Size,
     cx: &LayoutContext<'_>,
     style: StyleId,
 ) -> ContainingBlock {
-    let border = frame.border;
     ContainingBlock {
         corner: Point { x, y },
         size: Size {
