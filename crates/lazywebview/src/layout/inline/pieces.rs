@@ -82,6 +82,26 @@ pub struct Piece {
     pub kind: PieceKind,
 }
 
+/// Where the box ends and empty boxes starting at `pieces[from]` end: the
+/// longest run of `Open` and `Close` pieces that opens no box it does not
+/// close. Chrome breaks after them at a wrap opportunity just before, so
+/// they stay with what came before it (`inline-empty-box-line-end`).
+pub fn empty_boxes_end(pieces: &[Piece], from: usize) -> usize {
+    let mut depth = 0usize;
+    let mut end = from;
+    for (index, piece) in pieces.iter().enumerate().skip(from) {
+        match piece.kind {
+            PieceKind::Open => depth = depth.saturating_add(1),
+            PieceKind::Close => depth = depth.saturating_sub(1),
+            _ => break,
+        }
+        if depth == 0 {
+            end = index + 1;
+        }
+    }
+    end
+}
+
 /// Cuts and measures every item of `items`, the content of a container
 /// styled `container`.
 pub fn cut(cx: &mut LayoutContext<'_>, items: &Items, container: StyleId) -> Vec<Piece> {

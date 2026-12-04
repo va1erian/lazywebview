@@ -18,7 +18,7 @@ use std::ops::Range;
 use self::end::{cut_word, trim_end};
 use super::Prepared;
 use super::items::Item;
-use super::pieces::{Measure, Piece, PieceKind};
+use super::pieces::{Measure, Piece, PieceKind, empty_boxes_end};
 use crate::limits::clamp_px;
 use crate::style::{OverflowWrap, Styles, WordBreak};
 
@@ -246,7 +246,7 @@ impl Breaker {
                     content |= start < word.text.end;
                     if word.break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -271,7 +271,7 @@ impl Breaker {
                     content = true;
                     if tab.break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -299,7 +299,7 @@ impl Breaker {
                     content = true;
                     if *break_after {
                         if overflowing {
-                            self.take_closes(cx, out);
+                            self.take_ends(cx, out);
                             break;
                         }
                         mark = Some(self.mark(out));
@@ -363,7 +363,30 @@ impl Breaker {
         out.truncate(mark.placed);
         self.position = mark.position;
         self.partial = mark.partial;
-        self.take_closes(cx, out);
+        self.take_ends(cx, out);
+    }
+
+    /// Puts on this line, at a break opportunity, the box ends at the
+    /// current position and the boxes that open and close there with
+    /// nothing in them, even past the line's end: Chrome breaks after them,
+    /// so their edges do not shift the next line (`inline-empty-box-line-end`).
+    /// A box that opens there and holds content starts the next line.
+    fn take_ends(&mut self, cx: &Context<'_>, out: &mut Vec<Placed>) {
+        let pieces = &cx.prepared.pieces;
+        let end = empty_boxes_end(pieces, self.position);
+        for piece in pieces.get(self.position..end).unwrap_or_default() {
+            let kind = if matches!(piece.kind, PieceKind::Open) {
+                Kind::Open { edge: true }
+            } else {
+                Kind::Close { edge: true }
+            };
+            out.push(Placed {
+                item: piece.item,
+                kind,
+                width: cx.width(piece.item),
+            });
+        }
+        self.position = end;
     }
 
     /// Puts the box ends at the current position on this line.

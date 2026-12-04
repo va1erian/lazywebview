@@ -6,6 +6,7 @@
 use super::lay_out;
 use crate::dom::known;
 use crate::layout::block::fixture::{Page, px};
+use crate::style::computed::LengthPercentage;
 use crate::style::{Display, TextAlign, WordBreak};
 
 #[test]
@@ -83,4 +84,27 @@ fn keep_all_sees_through_a_mark_that_starts_an_inline_box() {
     let laid = lay_out(&page, 800.0);
     laid.assert_box(span, [24.0, 8.0, 48.0, 16.0]);
     laid.assert_lines(after, &[[8.0, 24.0, 16.0, 16.0]]);
+}
+
+/// At a break, the boxes that open and close there with nothing in them
+/// stay on the line, past its end; a box that opens there and holds content
+/// starts the next one (`inline-empty-box-line-end`).
+#[test]
+fn empty_boxes_at_a_break_stay_on_the_line() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, |s| s.width = px(160.0));
+    let padded = |s: &mut crate::style::ComputedStyle| {
+        s.padding.left = LengthPercentage::px(4.0);
+        s.padding.right = LengthPercentage::px(4.0);
+    };
+    page.text(div, "bbbbbbbbbb ");
+    let empty = page.element(div, known::SPAN, padded);
+    let full = page.element(div, known::A, padded);
+    let inner = page.element(full, known::B, padded);
+    let text = page.text(full, "cc");
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(empty, [168.0, 8.0, 8.0, 16.0]);
+    laid.assert_box(full, [8.0, 24.0, 48.0, 16.0]);
+    laid.assert_box(inner, [12.0, 24.0, 8.0, 16.0]);
+    laid.assert_lines(text, &[[20.0, 24.0, 32.0, 16.0]]);
 }
