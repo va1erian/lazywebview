@@ -54,7 +54,8 @@ pub(super) fn rounded(rect: RectF, radii: &Radii) -> Option<RoundedRect> {
     if radii.iter().all(|r| !(r.width > 0.0 && r.height > 0.0)) {
         return None;
     }
-    let [tl, tr, br, bl] = radii.map(|r| (r.width.max(0.0), r.height.max(0.0)));
+    let finite_radius = |n: f32| if n.is_finite() { n.max(0.0) } else { 0.0 };
+    let [tl, tr, br, bl] = radii.map(|r| (finite_radius(r.width), finite_radius(r.height)));
     let fit = |side: f32, a: f32, b: f32| if a + b > side { side / (a + b) } else { 1.0 };
     let factor = fit(rect.width(), tl.0, tr.0)
         .min(fit(rect.width(), bl.0, br.0))

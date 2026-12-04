@@ -130,7 +130,7 @@ impl Handler {
             .enumerate()
             .all(|(i, &byte)| i % 4 == 3 || byte == 0)
         {
-            return Err("the capture is entirely black: the desktop is not drawing (is the screen locked or a screen saver running?)".into());
+            return Err("the capture is entirely black: the desktop is not drawing (is the screen locked or a screen saver running?), or the page is black throughout".into());
         }
         Ok(Some(RgbaImage {
             width: band.width,

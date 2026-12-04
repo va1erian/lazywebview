@@ -131,6 +131,14 @@ fn fill_ring(
             shrink(br, right, bottom),
             shrink(bl, left, bottom),
         ];
+        // Radii that no longer fit the hole shrink together, as for the outer
+        // outline.
+        let fit = |side: f32, a: f32, b: f32| if a + b > side { side / (a + b) } else { 1.0 };
+        let factor = fit(hole.width(), radii[0].x, radii[1].x)
+            .min(fit(hole.width(), radii[3].x, radii[2].x))
+            .min(fit(hole.height(), radii[0].y, radii[3].y))
+            .min(fit(hole.height(), radii[1].y, radii[2].y));
+        let radii = radii.map(|r| Radius::new(r.x * factor, r.y * factor));
         add_figure(&mut path, RoundedRect::new(hole, radii));
     }
     if let Ok(path) = path.build() {
