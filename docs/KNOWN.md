@@ -36,14 +36,12 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   `css-attribute-selectors-hacks` and `table-empty-cells` (an empty inline is
   16 px tall, Chrome's is 0).
 - Collapsed table borders (`border-collapse: collapse`: conflict resolution and
-  the half-border outside the table) are in progress.
-  `table-cell-collapsed-margin-align` (0.56) tracks one corner of it.
+  the half-border outside the table) are in progress. Right-to-left
+  tables with collapsed borders are untested: the collapsed edges are
+  resolved by column index, so a cell's left and right borders may come out
+  swapped. No fixture.
 - `caption-side: bottom` is ignored: the caption is placed above the rows.
   `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
-- `display: table-cell` inlines with text between or after them in a block:
-  Chrome wraps each run of cells in an anonymous table and lays the text on
-  its own line, we keep everything on one line.
-  `table-orphan-cells-text-between` (0.36).
 - `position: absolute` is laid out in flow, so a `left: -9999px` preheader
   takes a line. `paint-hidden-preheader-variants` (0.5).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
@@ -54,9 +52,17 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 
 **Style**
 
-- `<img align=center>` / `align=middle` compute to `-webkit-baseline-middle`
-  and are aligned on the baseline plus half the x-height; we map them to
-  `middle`. `css-img-align-values`.
+- `<img align=center>` computes to `-webkit-baseline-middle` in Chrome;
+  `style/hints.rs` maps `center` to `middle` (`align=middle` is already
+  right). Mapping it to `WebkitBaselineMiddle` makes `css-img-align-values`
+  (style 0.947, text 0.875) and m06 (layout 0.985, text 0.973) 1.000.
+- `text-overflow: ellipsis` is not computed: Chrome reports the visible part
+  of a truncated line as a second text rectangle (the characters that fit
+  before the ellipsis), and draws the ellipsis. Needs the property (`css/`,
+  `style/`), the truncated width from inline layout, and the rectangle in
+  `dump/text_rects.rs`; or the rectangle merge of TRIAGE.md on the harness
+  side. `inline-text-overflow-ellipsis` (text 0.5),
+  `inline-long-url-word-break`; m10's only miss (text 0.944).
 - `font: caption` and the other system fonts, and the system colours
   (`Canvas`, `CanvasText`, `LinkText`...), are not resolved against a dark
   `color-scheme`: they keep their light values. No fixture.
@@ -90,7 +96,8 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   changes recorded references, so it needs a decision (TRIAGE.md).
 - Fixed mode cannot match Chrome where Chrome shapes: emoji come from the
   system emoji font whatever the font-family, so lines with emoji differ
-  (`parse-entities-nonlatin` 480 px, text 0.83); Arabic collapses into fewer
+  (`parse-entities-nonlatin` 480 px, text 0.83; every remaining miss of m02,
+  layout 0.996 / 0.999, text 0.977 / 0.981); Arabic collapses into fewer
   glyphs, so Arabic text lives in real-only fixtures (`lw-modes`, DUMP.md).
   Combining marks and default ignorables are matched from a table measured in
   Chrome; Indic marks that join their base keep an advance in Chrome and are
