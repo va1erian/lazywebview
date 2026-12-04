@@ -9,9 +9,10 @@ dependency list is checked, not trusted.
 import subprocess
 import sys
 
-# Crates `lazywebview` may depend on, directly or transitively. Empty: it has
-# no dependencies today.
-ALLOWED = frozenset()
+# Crates `lazywebview` may depend on, directly or transitively, each admitted
+# in docs/DECISIONS.md: `unicode-linebreak` (UAX #14, no dependencies of its
+# own) behind `layout::inline::breaks`.
+ALLOWED = frozenset({"unicode-linebreak"})
 
 
 def dependencies():
