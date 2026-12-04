@@ -375,4 +375,5 @@ fn a_dom_deeper_than_the_limit_is_cut() {
     assert!(dump.to_json().len() > 1000);
 }
 
+mod edge_tests;
 mod rect_tests;

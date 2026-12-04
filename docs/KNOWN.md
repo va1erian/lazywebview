@@ -65,10 +65,6 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- An empty inline beside a float whose padding or margin is a percentage:
-  the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
-  `style` layer only, layout is right. `block-float-held-percent-edge`
-  (style 0.8).
 
 **Style**
 

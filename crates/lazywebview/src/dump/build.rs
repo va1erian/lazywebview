@@ -8,7 +8,7 @@ use crate::geom::Size;
 use crate::host::Host;
 use crate::layout::FragmentTree;
 use crate::limits::MAX_DOM_DEPTH;
-use crate::style::{ComputedStyle, Styles};
+use crate::style::{ComputedStyle, Display, Styles};
 
 /// The dump of a rendered page.
 pub fn build(
@@ -91,12 +91,26 @@ fn element_node(document: &Document, styles: &Styles, geometry: &Geometry, node:
     let style = styles
         .of(node)
         .map_or(&ComputedStyle::INITIAL, |id| styles.get(id));
+    let used = geometry
+        .edges_of(node)
+        .filter(|_| is_layout_box(document, node, style));
     Node::Element {
         tag,
         id: attribute(known::ID).filter(|id| !id.is_empty()),
         class: attribute(known::CLASS).filter(|class| !class.is_empty()),
-        style: style_keys(style, geometry.edges_of(node)),
+        style: style_keys(style, used),
         rect: geometry.box_of(node),
         kids: Vec::new(),
     }
+}
+
+/// Whether Chrome's layout object for the element is a `LayoutBox`. Only
+/// those report used margins and paddings: an inline box (`<span>`) reports
+/// the computed value, a percentage included, even when it has a fragment
+/// (`block-float-held-percent-edge`). `<img>` stays a box when inline.
+fn is_layout_box(document: &Document, node: NodeId, style: &ComputedStyle) -> bool {
+    style.display != Display::Inline
+        || document
+            .element(node)
+            .is_some_and(|element| element.is_html(known::IMG))
 }
