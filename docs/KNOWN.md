@@ -50,7 +50,10 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   origin, `bottom` and a percentage height against an `auto`-high containing
   block use what is laid out so far (exact when the box is its last child),
   and a box with `top` and `bottom` and an `auto` height keeps its content
-  height. No fixture shows a miss from these yet.
+  height. `block-absolute-ancestor` (layout 0.667) shows the first and the
+  last. Fixing them needs the containing block's geometry, which a cached
+  layout per `Space` cannot depend on: the boxes would have to be placed by
+  their containing block once it is laid out, not by their parent.
 - `position: relative` is applied when the fragment tree is read (paint and
   dump), not in layout: nothing reads the shifted box from the fragments
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.
