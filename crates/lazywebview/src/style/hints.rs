@@ -444,5 +444,21 @@ mod tests {
         assert_eq!(Direction::of_char('1'), None);
         assert_eq!(Direction::of_char(' '), None);
         assert_eq!(Direction::of_char('\u{FFFC}'), None);
+        assert_eq!(Direction::of_char('\u{FEFF}'), None);
+    }
+
+    /// Nested `dir=auto` with no strong character anywhere: each walk
+    /// stops at the next `dir`, so the cascade stays linear.
+    #[test]
+    fn deep_dir_auto_is_linear() {
+        let mut dom = TestDom::new();
+        let mut parent = dom.body;
+        for _ in 0..2_000 {
+            parent = dom.add(parent, "span", &[("dir", "auto")]);
+            dom.text(parent, "12 ");
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(dom.style(parent).inherited.direction, Direction::Ltr);
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
     }
 }

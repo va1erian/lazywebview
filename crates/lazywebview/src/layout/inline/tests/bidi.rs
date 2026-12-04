@@ -101,3 +101,24 @@ fn deep_and_unbalanced_rtl_lines_stay_bounded() {
         assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     });
 }
+
+#[test]
+fn numbers_reverse_unless_they_follow_latin() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, rtl);
+    let first = page.element(div, known::SPAN, |_| {});
+    page.text(first, "12 ");
+    let second = page.element(div, known::SPAN, |_| {});
+    page.text(second, "34");
+    let latin = page.element(page.body, known::DIV, rtl);
+    let words = page.element(latin, known::SPAN, |_| {});
+    page.text(words, "aa ");
+    let number = page.element(latin, known::SPAN, |_| {});
+    page.text(number, "34");
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(second, [328.0, 8.0, 32.0, 16.0]);
+    laid.assert_box(first, [360.0, 8.0, 48.0, 16.0]);
+    // After L a number is L (W7): logical order.
+    laid.assert_box(words, [328.0, 24.0, 48.0, 16.0]);
+    laid.assert_box(number, [376.0, 24.0, 32.0, 16.0]);
+}

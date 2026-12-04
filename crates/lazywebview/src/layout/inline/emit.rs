@@ -84,11 +84,6 @@ pub fn line(
                     known.text.end = text.end;
                     known.width = clamp_px(known.width + width);
                 }
-                // Right-to-left pieces come in reverse (`bidi.rs`).
-                Some(known) if known.extends_back(piece.item, text.end) && !tab => {
-                    known.text.start = text.start;
-                    known.width = clamp_px(known.width + width);
-                }
                 _ => {
                     flush(cx, parts, run.take(), placement.justify, parent, kids);
                     run = Some(Run {
@@ -206,10 +201,6 @@ struct Run {
 impl Run {
     fn extends(&self, item: u32, start: u32) -> bool {
         self.item == item && self.text.end == start && !self.tab
-    }
-
-    fn extends_back(&self, item: u32, end: u32) -> bool {
-        self.item == item && self.text.start == end && !self.tab
     }
 }
 

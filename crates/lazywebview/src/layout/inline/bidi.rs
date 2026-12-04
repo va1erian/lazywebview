@@ -9,7 +9,9 @@
 //! number after L is L (W7). A neutral between two L is L, else it takes
 //! the line's direction, R, a number counting as R on either side (N1, N2).
 //! L and numbers are at level 2, the rest at 1, so the line is reversed but
-//! for its runs of L and numbers (L2).
+//! for its runs of L (L2); a number not made L stays a run of its own, so
+//! `12 34` reads `34 12`. Consecutive R pieces of one text are joined
+//! again, as Chrome reports one rect for a run.
 //!
 //! An inline box is one unit, of its first strong piece's class, whose
 //! contents are ordered in the same way inside it with the box's resolved
@@ -20,9 +22,10 @@
 //! Not handled: the order of characters inside a piece (the host draws a
 //! piece's text as given), right-to-left text in an `ltr` container,
 //! `unicode-bidi` and embeddings, a run of spaces inside a piece taking the
-//! direction around it, Arabic numbers, and mirrored brackets. An inline
-//! box split by a reversal stays in one piece; Chrome reports one text
-//! rect per bidi run where this gives one per reversed piece.
+//! direction around it (so `12 34` puts the space after `34`, and `pre-wrap`
+//! spaces hang on the right), Arabic numbers, and mirrored brackets. An
+//! inline box split by a reversal stays in one piece, and one split across
+//! lines keeps its left edges on its first line, not its right ones.
 
 use super::items::Items;
 use super::wrap::{Kind, Placed};
@@ -69,6 +72,8 @@ pub struct Reorder {
     units: Vec<Unit>,
     work: Vec<Sequence>,
     visual: Vec<usize>,
+    /// Per placed piece: it is a right-to-left unit of its own.
+    right: Vec<bool>,
     pieces: Vec<Placed>,
 }
 
@@ -98,6 +103,8 @@ impl Reorder {
         }
         self.visual.clear();
         self.visual.resize(count, 0);
+        self.right.clear();
+        self.right.resize(count, false);
         self.work.clear();
         self.work.push(Sequence {
             start: 0,
@@ -109,8 +116,18 @@ impl Reorder {
             self.order(parts, placed, sequence);
         }
         self.pieces.clear();
-        self.pieces
-            .extend(self.visual.iter().filter_map(|&i| placed.get(i).cloned()));
+        let mut joinable = false;
+        for &index in &self.visual {
+            let Some(piece) = placed.get(index) else {
+                continue;
+            };
+            let right = self.right.get(index).copied().unwrap_or(false);
+            if right && joinable && join(self.pieces.last_mut(), piece) {
+                continue;
+            }
+            joinable = right;
+            self.pieces.push(piece.clone());
+        }
         std::mem::swap(placed, &mut self.pieces);
     }
 
@@ -202,6 +219,9 @@ impl Reorder {
             *slot = unit.start;
         }
         if unit.end - unit.start < 2 {
+            if let Some(right) = self.right.get_mut(unit.start) {
+                *right = unit.class == Class::Right;
+            }
             return;
         }
         if let Some(slot) = self.visual.get_mut(last) {
@@ -226,7 +246,7 @@ impl Reorder {
 }
 
 /// Resolves the numbers and neutrals of a sequence: each unit ends up
-/// `Left` (level 2: L and numbers) or `Right` (level 1).
+/// `Left` or `Number` (level 2) or `Right` (level 1).
 fn resolve(units: &mut [Unit], edge: Class) {
     let mut strong = edge;
     let mut previous = edge;
@@ -249,12 +269,27 @@ fn resolve(units: &mut [Unit], edge: Class) {
                 unit.class = Class::Left;
             }
             Class::Neutral => unit.class = Class::Right,
-            Class::Number => {
-                next = Class::Right;
-                unit.class = Class::Left;
-            }
+            Class::Number => next = Class::Right,
             class => next = class,
         }
+    }
+}
+
+/// Joins `piece` to `last`, the piece of the same text that follows it
+/// logically and now stands left of it.
+fn join(last: Option<&mut Placed>, piece: &Placed) -> bool {
+    let Some(last) = last else {
+        return false;
+    };
+    match (&mut last.kind, &piece.kind) {
+        (Kind::Text(known), Kind::Text(text))
+            if last.item == piece.item && known.start == text.end =>
+        {
+            known.start = text.start;
+            last.width = crate::limits::clamp_px(last.width + piece.width);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -283,4 +318,27 @@ fn leaf(parts: &Parts<'_>, piece: &Placed) -> Class {
             None => None,
         })
         .unwrap_or(Class::Neutral)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(item: u32, range: std::ops::Range<u32>, width: f32) -> Placed {
+        Placed {
+            item,
+            kind: Kind::Text(range),
+            width,
+        }
+    }
+
+    #[test]
+    fn only_the_logically_previous_piece_of_the_same_text_joins() {
+        let mut last = text(1, 4..8, 64.0);
+        assert!(join(Some(&mut last), &text(1, 0..4, 48.0)));
+        assert_eq!(last, text(1, 0..8, 112.0));
+        assert!(!join(Some(&mut last), &text(1, 8..9, 16.0)));
+        assert!(!join(Some(&mut last), &text(2, 0..0, 0.0)));
+        assert!(!join(None, &text(1, 0..0, 0.0)));
+    }
 }

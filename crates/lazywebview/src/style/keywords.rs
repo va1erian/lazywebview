@@ -134,7 +134,8 @@ pub enum Direction {
 impl Direction {
     /// The direction of a strong character (UAX #9 classes L, R and AL),
     /// `None` for the rest. The right-to-left blocks are taken whole, but
-    /// for their digits.
+    /// for their digits: the few marks and Arabic number signs in them
+    /// count as strong too, which only matters when one starts a piece.
     pub fn of_char(c: char) -> Option<Direction> {
         match c {
             '\u{200E}' => Some(Direction::Ltr),
@@ -142,7 +143,7 @@ impl Direction {
             '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' => None,
             '\u{0590}'..='\u{08FF}'
             | '\u{FB1D}'..='\u{FDFF}'
-            | '\u{FE70}'..='\u{FEFF}'
+            | '\u{FE70}'..='\u{FEFC}'
             | '\u{10800}'..='\u{10FFF}'
             | '\u{1E800}'..='\u{1EFFF}' => Some(Direction::Rtl),
             _ if c.is_alphabetic() => Some(Direction::Ltr),

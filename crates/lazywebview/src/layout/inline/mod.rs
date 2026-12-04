@@ -255,7 +255,9 @@ fn lay_out(
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
         placement.flat = breaker.is_flat();
-        if rtl {
+        // Past the fragment budget a line's boxes are not balanced, so it
+        // stays in logical order.
+        if rtl && !placement.flat {
             reorder.line(&bidi_parts, &mut placed);
         }
         vertical.compute(&vertical_parts, &placed, empty);
