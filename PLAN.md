@@ -180,7 +180,11 @@ The rest of the contract:
 - Text fragments are ascent + descent high, one per text node per line.
 - Line breaking is behind `inline::breaks::opportunities(&str) ->
   (offset, Allowed | Mandatory)`.
-- Floats are behind `float::FloatContext::{room, place, clear, bottom}`.
+- Floats are behind `float::FloatContext::{room, place, clear, bottom}`,
+  plus (added by C4) `place_within`, which places a float inside its
+  containing block's edges, and `fit`, which moves a box that may not
+  overlap floats down to where it fits beside them. List markers are behind
+  `list::marker_text` and `list::marker::{layout, outside}`.
 - CSS parsing is behind `css::parse_stylesheet(&str)` and
   `parse_declarations(&str, &mut Vec)`, which return engine-owned types.
 
@@ -396,7 +400,18 @@ Notes per track:
   establish a formatting context, `place`, `clear`, `bottom`, in coordinates
   of the formatting context root; C1 creates one per root and C2 queries it.
   `list::marker_text` for every `list-style-type` with `start`, `reversed`
-  and `value`, and placing outside markers.
+  and `value`, and placing outside markers. As landed: `place` keeps its
+  signature and `place_within(side, size, top, within)` takes the
+  containing block's content box (C1's `flow.rs::float` and C2's mid-line
+  floats should call it); `fit(top, size, within)` gives a table, a
+  replaced element or a block that establishes a formatting context the
+  first top where it fits beside the floats (C1's `independent`).
+  `list::marker::layout` lays a marker box out with Chrome's geometry
+  (symbol markers are sized from the ascent, not the glyph): block layout
+  places an outside one with `list::marker::outside` from the item's first
+  baseline; inline layout gives an inside one `LaidMarker::advance` of room
+  at the start of the first line. `decimal-leading-zero` and the other
+  counter styles wait for B to add them to `ListStyleType`.
 - **D** — Emit a clip only where the page needs one (`overflow: hidden`,
   rounded images): a clip per box makes every frame several times dearer, as
   LazyOS found. Painting order (CSS 2.1 appendix E, without z-index), background
