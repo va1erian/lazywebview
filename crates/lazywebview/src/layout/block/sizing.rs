@@ -135,8 +135,14 @@ pub fn frame(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Frame {
             clamped
         }
         (Sizing::FitContent, None) => {
+            // Intrinsic widths count percentage paddings as 0; shrink-to-fit
+            // fits the content and then adds the used ones, as Chrome does
+            // (`inline-atomic-percent-edges`).
+            let percent = clamp_px(extras - intrinsic_extras(style)).max(0.0);
             let intrinsic = cx.intrinsic_widths(id);
-            let fit = room.max(intrinsic.min).min(intrinsic.max).max(extras);
+            let min = clamp_px(intrinsic.min + percent);
+            let max = clamp_px(intrinsic.max + percent);
+            let fit = room.max(min).min(max).max(extras);
             clamp_width(style, base, extras, fit)
         }
     };
@@ -258,10 +264,8 @@ pub fn contribution(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
     let Some((kind, style)) = cx.boxes.get(id).map(|b| (b.kind, styles.get(b.style))) else {
         return IntrinsicWidths::default();
     };
-    let border = border(style);
-    let padding = padding(style, 0.0);
-    let extras = clamp_px(border.left + border.right + padding.left + padding.right);
-    if kind == BoxKind::Replaced && replaced::is_inline_alt_text(cx, id) {
+    let extras = intrinsic_extras(style);
+    if kind == BoxKind::Replaced && replaced::ignores_own_width(cx, id) {
         return outer(cx.intrinsic_widths(id), style);
     }
     let absolute_width = match style.width {
@@ -289,6 +293,14 @@ pub fn contribution(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
         min = 0.0;
     }
     outer(IntrinsicWidths { min, max }, style)
+}
+
+/// Left and right borders and paddings as intrinsic sizing sees them:
+/// percentages count as 0.
+fn intrinsic_extras(style: &ComputedStyle) -> f32 {
+    let border = border(style);
+    let padding = padding(style, 0.0);
+    clamp_px(border.left + border.right + padding.left + padding.right)
 }
 
 /// A border-box contribution plus the box's absolute margins.

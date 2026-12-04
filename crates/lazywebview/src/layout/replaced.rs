@@ -15,7 +15,8 @@
 //!
 //! Inline layout lays the box out through [`LayoutContext::layout`] as an
 //! atomic inline and aligns it by [`Laid::baselines`], which only the
-//! alt-text box has.
+//! alt-text box and an unloaded image laid out as its fallback content
+//! have.
 //!
 //! `object-fit` does not change the box; [`size::object_fit`] gives the
 //! rectangle the image is painted in.
@@ -28,7 +29,7 @@ mod unloaded;
 mod tests;
 
 use self::size::{Constraints, Natural, used_size};
-use self::unloaded::{Shown, unloaded};
+use self::unloaded::{Fallback, Shown, unloaded};
 use super::block::sizing;
 use super::context::{Baselines, IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
 use super::fragment::{BoxEdges, FragmentKind};
@@ -55,11 +56,11 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
     }
     let content = match source(cx, id, node, style) {
         Source::Alt { .. } => alt::widths(cx, id),
-        Source::Natural { natural, sizes } => {
+        Source::Natural { natural, sizes, .. } => {
             let mut constraints = Constraints::of(style, sizes, 0.0, None, pb);
             // The caller applies the image's own `width` and its limits,
             // taking a percentage as `auto`; when the width is not the
-            // image's own (`is_inline_alt_text`), that is done here.
+            // image's own (`ignores_own_width`), that is done here.
             let own = sizes.0 == style.width;
             if own || !is_absolute(sizes.0) {
                 constraints.width = None;
@@ -102,6 +103,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     let source = node.map_or(Source::loaded(Natural::default(), style), |n| {
         source(cx, id, n, style)
     });
+    let mut fallback_baseline = None;
     let (content, alt, fixed) = match source {
         Source::Alt { ratio, .. } => {
             let width = alt_width(cx, id, style, space, pb.0);
@@ -109,7 +111,11 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             let height = alt_height(style, space, pb.1, laid.height, ratio.map(|r| width / r));
             (Size { width, height }, Some(laid), false)
         }
-        Source::Natural { natural, sizes } => {
+        Source::Natural {
+            natural,
+            sizes,
+            fallback,
+        } => {
             let mut constraints = Constraints::of(style, sizes, base, space.containing_height, pb);
             if let Sizing::Exact(width) = space.sizing {
                 constraints.width = Some(clamp_px(width - pb.0).max(0.0));
@@ -120,7 +126,15 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
             let fixed = constraints.width.is_some()
                 && constraints.height.is_some()
                 && sizes == (style.width, style.height);
-            (used_size(natural, &constraints), None, fixed)
+            let mut content = used_size(natural, &constraints);
+            if let Some(fallback) = fallback {
+                // The content's height is an `auto` height's minimum.
+                if sizes.1 == LengthAuto::Auto {
+                    content.height = content.height.max(fallback.height());
+                }
+                fallback_baseline = Some(fallback.height());
+            }
+            (content, None, fixed)
         }
     };
     if let Some(node) = node
@@ -147,7 +161,13 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         x: clamp_px(edges.border.left + edges.padding.left),
         y: clamp_px(edges.border.top + edges.padding.top),
     };
-    let (mut kids, baselines) = alt.map_or((Vec::new(), None), |laid| (laid.kids, laid.baselines));
+    let (mut kids, baselines) = alt.map_or_else(
+        || {
+            let baselines = fallback_baseline.map(|b| Baselines { first: b, last: b });
+            (Vec::new(), baselines)
+        },
+        |laid| (laid.kids, laid.baselines),
+    );
     for kid in &mut kids {
         kid.offset.x = clamp_px(kid.offset.x + origin.x);
         kid.offset.y = clamp_px(kid.offset.y + origin.y);
@@ -172,7 +192,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
 /// Whether `id` is an image whose own `width` does not apply: an unloaded
 /// inline one, or one whose `width` quirks mode took from its `height`
 /// (`unloaded.rs`). Intrinsic sizing must not apply it either.
-pub fn is_inline_alt_text(cx: &mut LayoutContext<'_>, id: BoxId) -> bool {
+pub fn ignores_own_width(cx: &mut LayoutContext<'_>, id: BoxId) -> bool {
     let Some((node, style)) = parts(cx, id) else {
         return false;
     };
@@ -194,11 +214,13 @@ enum Source<'a> {
     /// Unknown size, with alt text to show instead, and the ratio its
     /// `width` and `height` attributes give that box.
     Alt { text: &'a str, ratio: Option<f32> },
-    /// A natural size (or an unloaded image's stand-in for one), and the
-    /// `width` and `height` the box is laid out with.
+    /// A natural size (or an unloaded image's stand-in for one), the
+    /// `width` and `height` the box is laid out with, and the fallback
+    /// content an unloaded one is laid out as.
     Natural {
         natural: Natural,
         sizes: (LengthAuto, LengthAuto),
+        fallback: Option<Fallback>,
     },
 }
 
@@ -207,6 +229,7 @@ impl Source<'_> {
         Source::Natural {
             natural,
             sizes: (style.width, style.height),
+            fallback: None,
         }
     }
 }
@@ -223,9 +246,10 @@ fn source<'d>(
     let unloaded = unloaded(cx.document, node, style);
     match unloaded.shown {
         Shown::Alt { text, ratio } => Source::Alt { text, ratio },
-        Shown::Box(natural) => Source::Natural {
+        Shown::Box { natural, fallback } => Source::Natural {
             natural,
             sizes: (unloaded.width, unloaded.height),
+            fallback,
         },
     }
 }

@@ -14,6 +14,14 @@
 //!    `alt=""`, or the 16 px icon without `alt`. Any other (block-level,
 //!    inline-block, floated) keeps them.
 //!
+//! A sized image whose size comes from the ratio (one side `auto`) is laid
+//! out as its fallback content: a block holding the icon in a 1 px border
+//! and 1 px padding, 20 px high whatever the font, which also makes it the
+//! box's minimum height and its baseline. Chrome leaves the icon out when a
+//! side the page sets is under 18 px (Blink's `ImageSmallerThanAltImage`),
+//! and the empty box then has its baseline at its content top
+//! (`inline-images-unloaded-baseline`).
+//!
 //! `inline-images-unloaded`, `inline-images-unloaded-ratio` and
 //! `inline-images-unloaded-quirks` pin each step.
 
@@ -29,9 +37,33 @@ use crate::style::{ComputedStyle, Display, attribute_ratio};
 pub enum Shown<'a> {
     /// The alt text, in a box the attributes' ratio may give a height.
     Alt { text: &'a str, ratio: Option<f32> },
-    /// An empty box, sized as a replaced element with this natural size.
-    Box(Natural),
+    /// An empty box, sized as a replaced element with this natural size,
+    /// and laid out as fallback content when that is what Chrome does.
+    Box {
+        natural: Natural,
+        fallback: Option<Fallback>,
+    },
 }
+
+/// The fallback content of a ratio-sized image (see the module comment).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fallback {
+    pub icon: bool,
+}
+
+impl Fallback {
+    /// The height of the content, and of the baseline under its top.
+    pub fn height(self) -> f32 {
+        if self.icon { FALLBACK_BOX } else { 0.0 }
+    }
+}
+
+/// The icon in its 1 px border and 1 px padding.
+const FALLBACK_BOX: f32 = ICON + 4.0;
+
+/// Below this many px on a side the page sets, the fallback has no icon:
+/// the icon and its top-left border and padding.
+const ICON_ROOM: f32 = ICON + 2.0;
 
 /// An unloaded image: what it shows, and the `width` and `height` it is
 /// laid out with instead of its computed ones.
@@ -68,12 +100,21 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
         // A side CSS leaves to the content takes the fallback box's: the
         // icon in its 1 px border and 1 px padding, proportioned by the
         // ratio if there is one (`inline-images-unloaded-ratio`).
-        let side = ICON + 4.0;
-        let shown = Shown::Box(Natural {
-            width: Some(side),
-            height: Some(ratio.map_or(side, |ratio| side / ratio)),
-            ratio,
-        });
+        let side = FALLBACK_BOX;
+        let by_ratio = !matches!(
+            (width, height),
+            (LengthAuto::Length(_), LengthAuto::Length(_))
+        );
+        let shown = Shown::Box {
+            natural: Natural {
+                width: Some(side),
+                height: Some(ratio.map_or(side, |ratio| side / ratio)),
+                ratio,
+            },
+            fallback: by_ratio.then(|| Fallback {
+                icon: !is_under(width, ICON_ROOM) && !is_under(height, ICON_ROOM),
+            }),
+        };
         return Unloaded {
             shown,
             width,
@@ -95,15 +136,24 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
     }
 }
 
+/// Whether `length` is an absolute length under `px`: a percentage or
+/// `auto` is not.
+fn is_under(length: LengthAuto, px: f32) -> bool {
+    matches!(length, LengthAuto::Length(l) if l.is_absolute() && l.px < px)
+}
+
 /// The square that stands for the image: the broken-image icon, or nothing
 /// for `alt=""`. It keeps no proportions: a `width` alone does not scale
 /// its height.
 fn stand_in(side: f32) -> Shown<'static> {
-    Shown::Box(Natural {
-        ratio: None,
-        ..Natural::of(Size {
-            width: side,
-            height: side,
-        })
-    })
+    Shown::Box {
+        natural: Natural {
+            ratio: None,
+            ..Natural::of(Size {
+                width: side,
+                height: side,
+            })
+        },
+        fallback: None,
+    }
 }
