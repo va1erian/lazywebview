@@ -955,6 +955,18 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-empty-line-valign.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-empty-line-valign.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-font-sizes.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,

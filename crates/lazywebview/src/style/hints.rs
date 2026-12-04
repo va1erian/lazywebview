@@ -77,16 +77,25 @@ pub fn collect<'d>(
     }
 }
 
+/// A valid `dir` value: `Some(None)` for `auto`.
+fn dir_value(value: &str) -> Option<Option<Direction>> {
+    if value.eq_ignore_ascii_case("ltr") {
+        Some(Some(Direction::Ltr))
+    } else if value.eq_ignore_ascii_case("rtl") {
+        Some(Some(Direction::Rtl))
+    } else if value.eq_ignore_ascii_case("auto") {
+        Some(None)
+    } else {
+        None
+    }
+}
+
 /// `dir`: `ltr` and `rtl` as written, `auto` from the element's text.
 fn direction(emit: &mut Emitter<'_, '_>, document: &Document, node: NodeId, value: &str) {
-    let direction = if value.eq_ignore_ascii_case("ltr") {
-        Direction::Ltr
-    } else if value.eq_ignore_ascii_case("rtl") {
-        Direction::Rtl
-    } else if value.eq_ignore_ascii_case("auto") {
-        auto_direction(document, node)
-    } else {
-        return;
+    let direction = match dir_value(value) {
+        Some(Some(direction)) => direction,
+        Some(None) => auto_direction(document, node),
+        None => return,
     };
     let keyword = match direction {
         Direction::Ltr => K::Ltr,
@@ -112,11 +121,7 @@ fn auto_direction(document: &Document, root: NodeId) -> Direction {
             matches!(
                 element.name,
                 known::BDI | known::SCRIPT | known::STYLE | known::TEXTAREA
-            ) || element.attribute(known::DIR).is_some_and(|dir| {
-                ["ltr", "rtl", "auto"]
-                    .iter()
-                    .any(|v| dir.eq_ignore_ascii_case(v))
-            })
+            ) || element.attribute(known::DIR).and_then(dir_value).is_some()
         });
         next = if skip {
             None
@@ -427,6 +432,9 @@ mod tests {
         dom.text(auto_rtl, "12 \u{05D0}");
         let auto_empty = dom.add(rtl, "p", &[("dir", "auto")]);
         dom.text(auto_empty, "12 !");
+        let auto_through = dom.add(body, "p", &[("dir", "auto")]);
+        let invalid_inside = dom.add(auto_through, "b", &[("dir", "up")]);
+        dom.text(invalid_inside, "\u{05D0}");
         let inline = dom.add(body, "p", &[("style", "direction: rtl")]);
         let direction = |node| dom.style(node).inherited.direction;
         assert_eq!(direction(body), Direction::Ltr);
@@ -437,6 +445,7 @@ mod tests {
         assert_eq!(direction(auto_rtl), Direction::Rtl);
         assert_eq!(direction(skipped), Direction::Ltr);
         assert_eq!(direction(auto_empty), Direction::Ltr);
+        assert_eq!(direction(auto_through), Direction::Rtl);
         assert_eq!(direction(inline), Direction::Rtl);
     }
 
