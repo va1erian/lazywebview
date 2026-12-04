@@ -127,7 +127,7 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
                 && constraints.height.is_some()
                 && sizes == (style.width, style.height);
             let mut content = used_size(natural, &constraints);
-            if let Some(fallback) = fallback {
+            if let Some(fallback) = fallback.filter(|f| f.by_ratio) {
                 // The content is the minimum of an `auto` height while
                 // `min-height` is `auto`; `max-height` caps it and the
                 // baseline (`inline-images-unloaded-baseline`).
@@ -136,6 +136,9 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
                     content.height = content.height.max(height);
                 }
                 fallback_baseline = Some(height);
+            } else if let Some(fallback) = fallback {
+                let baseline = fallback.sized_baseline(sizes.1, style.max_height, content.height);
+                fallback_baseline = Some(baseline);
             }
             (content, None, fixed)
         }
