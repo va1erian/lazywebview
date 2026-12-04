@@ -203,11 +203,7 @@ pub(super) fn place(
         cx,
         laid.fragment,
         horizontal.used_margins(width, x),
-        // With `height: auto` Chrome stretches the box and its auto margins
-        // are 0 (§10.6.4 rule 5), which is what the fragment says.
-        vertical
-            .used_margins(block.size.height, y)
-            .filter(|_| style.height != LengthAuto::Auto),
+        vertical.used_margins(block.size.height, y),
     );
     kids.push(Child {
         offset: Point {

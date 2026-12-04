@@ -16,7 +16,7 @@ use super::items::{Face, Item};
 use super::pieces::{Measure, Spacing, advance};
 use crate::geom::{Point, Size};
 use crate::layout::context::LayoutContext;
-use crate::layout::fragment::{Child, FragmentId, FragmentKind};
+use crate::layout::fragment::{Child, FragmentKind};
 use crate::limits::clamp_px;
 use crate::style::{ComputedStyle, Overflow, TextOverflow};
 
@@ -107,12 +107,12 @@ impl Cut {
         true
     }
 
-    /// An atomic inline from `left` to `right`. Chrome hides one past the
-    /// edge, which paint cannot; it is drawn (clipped) and the `…` goes
-    /// after it rather than over it.
+    /// An atomic inline whose margin box ends at `right`. Chrome hides one
+    /// past the edge, which paint cannot; it is drawn (clipped) and the `…`
+    /// goes after it rather than over it.
     pub fn atomic(&mut self, right: f32) {
         if !self.cut {
-            self.end = self.end.max(right);
+            self.end = right;
         }
     }
 
@@ -143,8 +143,12 @@ impl Cut {
         (text.len(), width)
     }
 
-    /// The `…` as a child of the line, where the visible content ends.
-    pub fn ellipsis(&self, cx: &mut LayoutContext<'_>, parts: &Parts<'_>) -> Child {
+    /// The `…` as a child of the line, where the visible content ends, if
+    /// the edge cut a run.
+    pub fn ellipsis(&self, cx: &mut LayoutContext<'_>, parts: &Parts<'_>) -> Option<Child> {
+        if !self.cut {
+            return None;
+        }
         let face = self.ellipsis.face;
         let kind = FragmentKind::Text {
             text: cx.fragments.push_text(ELLIPSIS),
@@ -157,13 +161,13 @@ impl Cut {
             width: self.ellipsis.width,
             height: face.height(),
         };
-        let fragment: FragmentId = cx.fragments.push(kind, None, parts.style, size, &[]);
-        Child {
+        let fragment = cx.fragments.push(kind, None, parts.style, size, &[]);
+        Some(Child {
             offset: Point {
                 x: self.end,
                 y: self.top,
             },
             fragment,
-        }
+        })
     }
 }

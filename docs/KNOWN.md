@@ -60,8 +60,9 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 - `text-overflow: ellipsis` is laid out left to right only: an rtl line is
   clipped without an ellipsis. Text past the ellipsis is kept as empty text
   fragments, so a host's copy of a cut line loses the hidden part and gets
-  the `…`. An atomic inline past the edge is drawn clipped where Chrome hides
-  it, and the `…` then goes after it, out of sight
+  the `…`. An atomic inline past the edge (or after the cut) is drawn where
+  Chrome hides it; one straddling the edge leaves no `…`. A tab cut by the
+  edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
 - An empty inline beside a float whose padding or margin is a percentage:

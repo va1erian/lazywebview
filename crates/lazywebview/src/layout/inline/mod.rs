@@ -47,7 +47,7 @@ use self::wrap::{Breaker, Kind, Placed};
 use super::context::{Baselines, IntrinsicWidths, LayoutContext};
 use super::float::FloatContext;
 use super::fragment::{BoxEdges, Child};
-use super::tree::BoxId;
+use super::tree::{BoxId, BoxKind};
 use crate::dom::QuirksMode;
 use crate::geom::Point;
 use crate::limits::{FRAGMENTS_PER_PIECE, clamp_px};
@@ -297,15 +297,27 @@ fn lay_out(
 }
 
 /// The style whose `overflow` and `text-overflow` cut the container's
-/// lines: its own, or an anonymous block's parent's.
+/// lines: its own, or an anonymous block wrapper's block container's.
 fn clip_style<'a>(
     cx: &LayoutContext<'a>,
     container: BoxId,
     style: &'a ComputedStyle,
 ) -> &'a ComputedStyle {
-    let anonymous = cx.boxes.get(container).is_some_and(|b| b.node.is_none());
-    let parent = || cx.boxes.parent(container).and_then(|p| cx.boxes.get(p));
-    match parent().filter(|_| anonymous) {
+    let wrapper = cx
+        .boxes
+        .get(container)
+        .is_some_and(|b| b.node.is_none() && b.kind == BoxKind::Block);
+    let parent = cx
+        .boxes
+        .parent(container)
+        .and_then(|p| cx.boxes.get(p))
+        .filter(|p| {
+            matches!(
+                p.kind,
+                BoxKind::Block | BoxKind::TableCell | BoxKind::TableCaption
+            )
+        });
+    match parent.filter(|_| wrapper) {
         Some(parent) => cx.styles.get(parent.style),
         None => style,
     }

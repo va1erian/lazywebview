@@ -207,8 +207,8 @@ pub fn line(
         parent,
         kids,
     );
-    if let Some(cut) = cut {
-        kids.push(cut.ellipsis(cx, parts));
+    if let Some(ellipsis) = cut.and_then(|cut| cut.ellipsis(cx, parts)) {
+        kids.push(ellipsis);
     }
     let kind = FragmentKind::Line {
         baseline: vertical.baseline,
