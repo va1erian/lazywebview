@@ -61,9 +61,10 @@ pub fn attribute_ratio(width: &str, height: &str) -> Option<f32> {
     match (dimension(width)?, dimension(height)?) {
         (Dimension::Px(width), Dimension::Px(height)) if width > 0.0 && height > 0.0 => {
             // Bounded like an image's own ratio, so no side follows from
-            // it as an infinity.
-            let side = |value: f32| value.clamp(1.0 / MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION);
-            Some(side(width) / side(height))
+            // it as an infinity; the quotient, not each side, so that large
+            // proportional attributes keep their ratio.
+            let bound = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
+            Some((width / height).clamp(1.0 / bound, bound))
         }
         _ => None,
     }
@@ -230,6 +231,7 @@ mod tests {
     #[test]
     fn attribute_ratios_need_two_positive_lengths() {
         assert_eq!(attribute_ratio("120", "60px"), Some(2.0));
+        assert_eq!(attribute_ratio("40000", "20000"), Some(2.0));
         assert_eq!(attribute_ratio("120", "60%"), None);
         assert_eq!(attribute_ratio("0", "60"), None);
         assert_eq!(attribute_ratio("120", "0"), None);
