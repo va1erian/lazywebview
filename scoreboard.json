@@ -793,27 +793,27 @@
  },
  "inline-long-url-word-break.480.fixed": {
   "dom": 1.0,
-  "layout": 0.6471,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 0.8889
  },
  "inline-long-url-word-break.480.real": {
   "dom": 1.0,
-  "layout": 0.6471,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 0.8889
  },
  "inline-long-url-word-break.800.fixed": {
   "dom": 1.0,
-  "layout": 0.6471,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 0.8889
  },
  "inline-long-url-word-break.800.real": {
   "dom": 1.0,
-  "layout": 0.6471,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 0.8889
  },
  "inline-rtl-inline-blocks.480.fixed": {
   "dom": 1.0,
@@ -1775,6 +1775,54 @@
   "style": 1.0,
   "text": 1.0
  },
+ "table-caption-side-bottom.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.3571,
+  "style": 1.0,
+  "text": 0.1667
+ },
+ "table-caption-side-bottom.480.real": {
+  "dom": 1.0,
+  "layout": 0.3571,
+  "style": 1.0,
+  "text": 0.1667
+ },
+ "table-caption-side-bottom.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.3571,
+  "style": 1.0,
+  "text": 0.1667
+ },
+ "table-caption-side-bottom.800.real": {
+  "dom": 1.0,
+  "layout": 0.3571,
+  "style": 1.0,
+  "text": 0.1667
+ },
+ "table-cell-collapsed-margin-align.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.56,
+  "style": 1.0,
+  "text": 0.2857
+ },
+ "table-cell-collapsed-margin-align.480.real": {
+  "dom": 1.0,
+  "layout": 0.56,
+  "style": 1.0,
+  "text": 0.2857
+ },
+ "table-cell-collapsed-margin-align.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.56,
+  "style": 1.0,
+  "text": 0.2857
+ },
+ "table-cell-collapsed-margin-align.800.real": {
+  "dom": 1.0,
+  "layout": 0.56,
+  "style": 1.0,
+  "text": 0.2857
+ },
  "table-cell-display-block.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -1818,6 +1866,30 @@
   "text": 1.0
  },
  "table-cell-inline-level-auto-margins.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-cell-max-width.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-cell-max-width.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-cell-max-width.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-cell-max-width.800.real": {
   "dom": 1.0,
   "layout": 1.0,
   "style": 1.0,
@@ -2063,6 +2135,30 @@
   "style": 1.0,
   "text": 1.0
  },
+ "table-max-height.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-max-height.480.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-max-height.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-max-height.800.real": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "table-min-content-wins.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -2206,6 +2302,30 @@
   "layout": 1.0,
   "style": 1.0,
   "text": 1.0
+ },
+ "table-orphan-cells-text-between.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.3636,
+  "style": 1.0,
+  "text": 0.375
+ },
+ "table-orphan-cells-text-between.480.real": {
+  "dom": 1.0,
+  "layout": 0.3636,
+  "style": 1.0,
+  "text": 0.375
+ },
+ "table-orphan-cells-text-between.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.3636,
+  "style": 1.0,
+  "text": 0.375
+ },
+ "table-orphan-cells-text-between.800.real": {
+  "dom": 1.0,
+  "layout": 0.3636,
+  "style": 1.0,
+  "text": 0.375
  },
  "table-percent-columns.480.fixed": {
   "dom": 1.0,
