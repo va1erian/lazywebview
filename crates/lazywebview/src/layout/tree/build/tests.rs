@@ -140,9 +140,20 @@ fn a_block_inside_an_inline_splits_it() {
         kids(&tree, body_box),
         [
             (BoxKind::Block, None, true),
-            (BoxKind::Block, Some(block), true),
+            (BoxKind::Block, Some(outer), false),
             (BoxKind::Block, None, true),
         ]
+    );
+    // The block sits in a wrapper per inline it left, outermost first.
+    let outer_wrapper = some(children.get(1).copied());
+    assert_eq!(
+        kids(&tree, outer_wrapper),
+        [(BoxKind::Block, Some(inner), false)]
+    );
+    let inner_wrapper = some(tree.first_child(outer_wrapper));
+    assert_eq!(
+        kids(&tree, inner_wrapper),
+        [(BoxKind::Block, Some(block), true)]
     );
     let after = some(children.get(2).copied());
     let continued = some(tree.first_child(after));
@@ -154,6 +165,37 @@ fn a_block_inside_an_inline_splits_it() {
             (BoxKind::Text, page.document.last_child(outer), false),
         ]
     );
+}
+
+#[test]
+fn blocks_in_a_row_share_their_wrapper_and_empty_inlines_are_dropped() {
+    let mut page = Page::new();
+    let body = page.body;
+    let outer = page.element(body, known::B, |_| {});
+    let inner = page.element(outer, known::A, |_| {});
+    let first = page.element(inner, known::DIV, |_| {});
+    let second = page.element(inner, known::DIV, |_| {});
+    let tree = tree_of(&page);
+    let mut styles = page.styles();
+    let body_box = body_box(&tree, &page);
+    // Neither inline had content before the first block: no line for them.
+    assert_eq!(
+        kids(&tree, body_box),
+        [(BoxKind::Block, Some(outer), false)]
+    );
+    let outer_wrapper = some(tree.first_child(body_box));
+    let inner_wrapper = some(tree.first_child(outer_wrapper));
+    assert_eq!(
+        kids(&tree, inner_wrapper),
+        [
+            (BoxKind::Block, Some(first), false),
+            (BoxKind::Block, Some(second), false),
+        ]
+    );
+    let tree = build(&page.document, &mut styles);
+    let wrapper_style = styles.get(some(tree.get(inner_wrapper)).style);
+    assert_eq!(wrapper_style.display, Display::Block);
+    assert_ne!(Some(some(tree.get(inner_wrapper)).style), styles.of(inner));
 }
 
 #[test]
@@ -237,5 +279,31 @@ fn a_block_that_cannot_leave_its_inline_gets_an_inline_block() {
     assert_eq!(
         styles.get(some(tree.get(wrapper)).style).display,
         Display::InlineBlock
+    );
+}
+
+#[test]
+fn a_dropped_inline_is_continued_after_its_block() {
+    let mut page = Page::new();
+    let body = page.body;
+    let bold = page.element(body, known::B, |_| {});
+    let block = page.element(bold, known::DIV, |_| {});
+    page.text(bold, "x");
+    let tree = tree_of(&page);
+    let body_box = body_box(&tree, &page);
+    assert_eq!(
+        kids(&tree, body_box),
+        [
+            (BoxKind::Block, Some(bold), false),
+            (BoxKind::Block, None, true)
+        ]
+    );
+    let wrapper = some(tree.first_child(body_box));
+    assert_eq!(kids(&tree, wrapper), [(BoxKind::Block, Some(block), false)]);
+    let after = some(tree.children(body_box).nth(1));
+    let continued = some(tree.first_child(after));
+    assert_eq!(
+        kids(&tree, continued),
+        [(BoxKind::Text, page.document.last_child(bold), false)]
     );
 }

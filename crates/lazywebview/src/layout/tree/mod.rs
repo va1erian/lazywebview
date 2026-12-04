@@ -195,6 +195,35 @@ impl BoxTree {
         true
     }
 
+    /// Takes `id` out of its parent's children, with its subtree; it can
+    /// then be appended again. Returns `false` if it has no parent.
+    pub fn detach(&mut self, id: BoxId) -> bool {
+        let Some((parent, before, after)) = self
+            .get(id)
+            .and_then(|b| Some((b.parent?, b.previous_sibling, b.next_sibling)))
+        else {
+            return false;
+        };
+        match before {
+            Some(before) => self.set_next(before, after),
+            None => self.set_first(parent, after),
+        }
+        match after {
+            Some(after) => {
+                if let Some(a) = self.get_mut(after) {
+                    a.previous_sibling = before;
+                }
+            }
+            None => self.set_last(parent, before),
+        }
+        if let Some(b) = self.get_mut(id) {
+            b.parent = None;
+            b.previous_sibling = None;
+            b.next_sibling = None;
+        }
+        true
+    }
+
     /// Moves the run of `parent`'s children from `first` to `last`
     /// (inclusive, in order) into `wrapper`, which must be fresh, and puts
     /// `wrapper` where the run was: how anonymous block and table boxes are

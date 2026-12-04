@@ -66,6 +66,27 @@ fn wrap_refuses_what_is_not_a_run() {
 }
 
 #[test]
+fn detach_unlinks_a_box_from_anywhere_in_the_run() {
+    let mut tree = BoxTree::default();
+    let root = new_box(&mut tree, BoxKind::Block);
+    let [a, b, c] = [(); 3].map(|_| new_box(&mut tree, BoxKind::Text));
+    for id in [a, b, c] {
+        tree.append(root, id);
+    }
+    assert!(tree.detach(b));
+    assert_eq!(kids(&tree, root), [a, c]);
+    assert_eq!(tree.get(c).and_then(|c| c.previous_sibling), Some(a));
+    assert_eq!(tree.get(root).and_then(|r| r.last_child), Some(c));
+    assert!(tree.detach(c));
+    assert_eq!(tree.get(root).and_then(|r| r.last_child), Some(a));
+    assert!(tree.detach(a));
+    assert_eq!(kids(&tree, root), []);
+    assert!(!tree.detach(a), "already out");
+    assert!(tree.append(root, b), "a detached box can be appended again");
+    assert_eq!(kids(&tree, root), [b]);
+}
+
+#[test]
 fn marker_text_round_trips() {
     let mut tree = BoxTree::default();
     let one = tree.push_marker_text("1. ");

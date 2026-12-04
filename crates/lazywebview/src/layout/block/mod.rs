@@ -22,6 +22,7 @@ mod collapse;
 mod floats;
 mod flow;
 mod marker;
+mod positioned;
 pub mod sizing;
 
 #[cfg(test)]
@@ -29,18 +30,20 @@ pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use self::collapse::Cursor;
 use self::flow::Container;
 use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::float::FloatContext;
-use super::fragment::{Child, FragmentKind};
+use super::fragment::{Child, FragmentId, FragmentKind};
 use super::inline;
-use super::tree::{BoxId, BoxKind};
+use super::tree::{BoxId, BoxKind, LayoutBox};
 use crate::dom::{QuirksMode, known};
 use crate::geom::Size;
 use crate::limits::clamp_px;
 use crate::style::computed::LengthAuto;
-use crate::style::{ComputedStyle, Display, Float, Overflow, StyleId};
+use crate::style::{Clear, ComputedStyle, Display, Float, Overflow, StyleId};
 
 /// C1's per-render memo, held by the [`LayoutContext`].
 #[derive(Debug, Default)]
@@ -52,31 +55,35 @@ pub struct Cache {
     /// Per box, what the host said about an image's size once asked
     /// (`replaced.rs`): intrinsic sizing and layout both need it.
     pub(in crate::layout) image_sizes: Vec<Option<Option<Size>>>,
+    /// Per table cell fragment, the height its content gives it
+    /// ([`cell_content_height`]).
+    cell_content_heights: HashMap<FragmentId, f32>,
+}
+
+/// The border-box height a table cell's content gives it, laid out as
+/// `fragment`: its children with the margins that collapse through them
+/// into the cell, plus its own vertical borders and paddings, before its
+/// own `height` and its row stretch it. What `vertical-align: middle` and
+/// `bottom` place the content by (`table-cell-collapsed-margin-align`: the
+/// margins are on no fragment, so they cannot be read off the tree).
+/// `None` if `fragment` is not a cell laid out by [`layout`].
+pub fn cell_content_height(cx: &LayoutContext<'_>, fragment: FragmentId) -> Option<f32> {
+    cx.block_cache.cell_content_heights.get(&fragment).copied()
 }
 
 /// The intrinsic widths of a block container (a block, a table cell or a
-/// caption): its inline content's, or its widest child's contribution
-/// ([`sizing::contribution`]), plus its own borders and paddings.
+/// caption): its inline content's, or its block children's
+/// ([`block_children_widths`]), plus its own borders and paddings.
 pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
     let styles = cx.styles;
-    let boxes = cx.boxes;
-    let Some(container) = boxes.get(id) else {
+    let Some(container) = cx.boxes.get(id) else {
         return IntrinsicWidths::default();
     };
     let style = styles.get(container.style);
     let content = if container.inline_content {
         inline::intrinsic_widths(cx, id)
     } else {
-        let mut widest = IntrinsicWidths::default();
-        for child in boxes.children(id) {
-            if matches!(boxes.get(child).map(|b| b.kind), Some(BoxKind::Marker(_))) {
-                continue;
-            }
-            let contribution = sizing::contribution(cx, child);
-            widest.min = widest.min.max(contribution.min);
-            widest.max = widest.max.max(contribution.max);
-        }
-        widest
+        block_children_widths(cx, id)
     };
     let border = sizing::border(style);
     let padding = sizing::padding(style, 0.0);
@@ -85,6 +92,55 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
         min: clamp_px(content.min + extras),
         max: clamp_px(content.max + extras),
     }
+}
+
+/// The widths of block children ([`sizing::contribution`]): min-content is
+/// the widest child's; for max-content, floats in a row sit side by side,
+/// as Blink measures them (`block-float-intrinsic-width`). A float, or a
+/// box that establishes a formatting context, goes beside the floats
+/// before it unless it clears them; an in-flow block starts a new row.
+fn block_children_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
+    let (boxes, styles) = (cx.boxes, cx.styles);
+    let mut widths = IntrinsicWidths::default();
+    let (mut left, mut right) = (0.0f32, 0.0f32);
+    for child in boxes.children(id) {
+        let Some(child_box) = boxes.get(child) else {
+            continue;
+        };
+        let style = styles.get(child_box.style);
+        if matches!(child_box.kind, BoxKind::Marker(_)) || positioned::is_out_of_flow(style) {
+            continue;
+        }
+        let beside_floats = style.float != Float::None
+            || matches!(child_box.kind, BoxKind::Table | BoxKind::Replaced)
+            || establishes_formatting_context(style);
+        if beside_floats {
+            widths.max = widths.max.max(clamp_px(left + right));
+            if matches!(style.clear, Clear::Left | Clear::Both) {
+                left = 0.0;
+            }
+            if matches!(style.clear, Clear::Right | Clear::Both) {
+                right = 0.0;
+            }
+        }
+        let contribution = sizing::contribution(cx, child);
+        widths.min = widths.min.max(contribution.min);
+        match style.float {
+            Float::Left => left = clamp_px(left + contribution.max),
+            Float::Right => right = clamp_px(right + contribution.max),
+            Float::None => {
+                let floats = clamp_px(left + right);
+                let beside = if beside_floats { floats } else { 0.0 };
+                widths.max = widths
+                    .max
+                    .max(floats)
+                    .max(clamp_px(beside + contribution.max));
+                (left, right) = (0.0, 0.0);
+            }
+        }
+    }
+    widths.max = widths.max.max(clamp_px(left + right));
+    widths
 }
 
 /// Lays out a block container that establishes a formatting context in
@@ -133,13 +189,12 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
     // floats (§10.6.7).
     let content =
         clamp_px(cursor.content_bottom() + container.end(cursor.pending())).max(floats.bottom());
+    let needed = clamp_px(content + extras);
     let height = if cell {
         // A cell is as tall as its row (C3's second pass) and at least its
         // own `height`, which in a table is a minimum.
         let own = sizing::definite_height(style, None, extras).unwrap_or(0.0);
-        clamp_px(content + extras)
-            .max(own)
-            .max(space.containing_height.unwrap_or(0.0))
+        needed.max(own).max(space.containing_height.unwrap_or(0.0))
     } else {
         sizing::used_height(style, space.containing_height, extras, content)
             .max(fill.unwrap_or(0.0))
@@ -153,6 +208,9 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         edges: frame.edges(),
     };
     let fragment = cx.fragments.push(kind, node, style_id, size, &kids);
+    if cell {
+        cx.block_cache.cell_content_heights.insert(fragment, needed);
+    }
     kids.clear();
     cx.block_cache.buffers.push(kids);
     Laid {
@@ -190,8 +248,9 @@ fn is_cell_in_row(cx: &LayoutContext<'_>, id: BoxId) -> bool {
 /// What percentage heights of `id`'s children resolve against: its
 /// content height if its height is definite (or it fills the viewport,
 /// `fill`), else in quirks mode its own containing height, else nothing.
-/// An anonymous block passes its own through: Chrome skips anonymous
-/// wrappers when it looks for the block a percentage is of.
+/// An anonymous block, or the wrapper standing for an inline around
+/// blocks, passes its own through: Chrome skips anonymous wrappers when it
+/// looks for the block a percentage is of.
 fn children_containing_height(
     cx: &LayoutContext<'_>,
     id: BoxId,
@@ -200,7 +259,8 @@ fn children_containing_height(
     extras: f32,
     fill: Option<f32>,
 ) -> Option<f32> {
-    if cx.boxes.get(id).is_some_and(|b| b.node.is_none()) {
+    let element_style = |b: &LayoutBox| b.node.and_then(|node| cx.styles.of(node)) == Some(b.style);
+    if cx.boxes.get(id).is_some_and(|b| !element_style(b)) {
         return containing_height;
     }
     let own = sizing::definite_height(style, containing_height, extras).or(fill);

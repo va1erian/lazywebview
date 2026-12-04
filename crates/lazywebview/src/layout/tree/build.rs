@@ -4,10 +4,16 @@
 //! (`display: none` subtrees skipped, nothing deeper than
 //! [`MAX_BOX_DEPTH`]), a [`BoxKind::Replaced`] box for every `<img>`
 //! whatever its `display`, and list markers (`markers.rs`). A block-level
-//! box inside an inline box (`<span>a<div>b</div>c</span>`) is a child of
-//! the nearest block container instead, and the inline boxes around it are
+//! box inside an inline box (`<span>a<div>b</div>c</span>`) goes into the
+//! nearest block container instead, and the inline boxes around it are
 //! continued after it by new boxes for the same elements (CSS 2.1
-//! §9.2.1.1), so an inline's element can have several boxes. Then
+//! §9.2.1.1), so an inline's element can have several boxes. Inside the
+//! container the block sits in a *wrapper* per inline it left: a block box
+//! for that inline's element with an anonymous style, which is the part of
+//! the inline that spans the block, as in Chrome (`inline-box-around-block`:
+//! `<a><img style="display:block"></a>` makes the link as wide as its
+//! container and as tall as the image). An inline left empty by the block
+//! that cut it is dropped: Chrome gives it no line of its own. Then
 //! `table::fix_up` (C3) completes the table structure, and
 //! `anonymous.rs` wraps inline runs among blocks in anonymous blocks and
 //! sets [`LayoutBox::inline_content`]. That runs after the fix-up so that
@@ -29,6 +35,7 @@ mod tests;
 use super::{BoxId, BoxKind, BoxTree, LayoutBox};
 use crate::dom::{Document, Edge, NodeData, NodeId, known};
 use crate::limits::{MAX_BOX_DEPTH, MAX_NODES};
+use crate::style::computed::{LengthAuto, LengthPercentage};
 use crate::style::{ComputedStyle, Display, Float, StyleId, Styles};
 
 /// The box tree of `document`. Takes the styles mutably because anonymous
@@ -56,9 +63,10 @@ struct Builder<'d> {
     tree: BoxTree,
     /// The open DOM nodes, outermost first.
     open: Vec<Open>,
-    /// Continuation boxes made so far. A block inside `n` nested inlines
-    /// costs `n` of them, so a hostile page could make boxes grow as nodes
-    /// times depth; past [`MAX_NODES`] blocks stay inside their inline.
+    /// Continuation and wrapper boxes made so far. A block inside `n`
+    /// nested inlines costs `n` of each, so a hostile page could make boxes
+    /// grow as nodes times depth; past [`MAX_NODES`] blocks stay inside
+    /// their inline.
     continuations: usize,
     counters: markers::Counters,
 }
@@ -68,10 +76,11 @@ struct Builder<'d> {
 struct Open {
     /// Its box, `None` if it has none.
     id: Option<BoxId>,
-    /// A block cut its inline box: what goes into it next goes into a
-    /// continuation. The cut boxes are a run of `open` ending at the
-    /// innermost one.
-    cut: bool,
+    /// A block cut its inline box, and this is the wrapper standing for
+    /// the inline around that block: a block-level box that follows goes
+    /// into it too, inline content into a continuation. The cut boxes are a
+    /// run of `open` ending at the innermost one.
+    cut: Option<BoxId>,
 }
 
 impl Builder<'_> {
@@ -81,6 +90,7 @@ impl Builder<'_> {
             let node = match edge {
                 Edge::Open(node) => node,
                 Edge::Close(node) => {
+                    self.close_cut_inline(styles);
                     self.open.pop();
                     self.counters.close(node);
                     continue;
@@ -98,7 +108,7 @@ impl Builder<'_> {
             if id.is_none() || matches!(kind, Some(BoxKind::Replaced | BoxKind::LineBreak)) {
                 walk.skip_subtree();
             }
-            self.open.push(Open { id, cut: false });
+            self.open.push(Open { id, cut: None });
         }
     }
 
@@ -120,10 +130,7 @@ impl Builder<'_> {
             .then(|| self.block_container_around(parent))
             .flatten();
         let into = match container {
-            Some(container) => {
-                self.cut_inlines(container, parent);
-                self.open.get(container).and_then(|o| o.id)
-            }
+            Some(container) => self.cut_inlines(container, parent, styles),
             None => {
                 self.continue_cut_inlines(parent);
                 let parent_box = self.open.get(parent).and_then(|o| o.id);
@@ -194,26 +201,98 @@ impl Builder<'_> {
     }
 
     /// Marks the inline boxes between `open[container]` and `open[parent]`
-    /// as cut by a block. If the innermost already is, they all are.
-    fn cut_inlines(&mut self, container: usize, parent: usize) {
-        if self.open.get(parent).is_some_and(|o| o.cut) {
+    /// as cut by a block, and returns the box the block goes into: the
+    /// innermost of the nested wrappers standing for them in the container,
+    /// made where a box is newly cut. Cut boxes left empty are dropped.
+    fn cut_inlines(
+        &mut self,
+        container: usize,
+        parent: usize,
+        styles: &mut Styles,
+    ) -> Option<BoxId> {
+        if let Some(wrapper) = self.open.get(parent).and_then(|o| o.cut) {
+            return Some(wrapper);
+        }
+        let cut = container.saturating_add(1)..=parent;
+        // Innermost first: dropping an inline can leave its parent empty.
+        for index in cut.clone().rev() {
+            if let Some(Open {
+                id: Some(id),
+                cut: None,
+            }) = self.open.get(index).copied()
+                && self.tree.first_child(id).is_none()
+                && !self.has_inline_edges(id, styles)
+            {
+                self.tree.detach(id);
+            }
+        }
+        let mut into = self.open.get(container)?.id?;
+        for index in cut {
+            let open = self.open.get(index).copied()?;
+            let wrapper = match open.cut {
+                Some(wrapper) => wrapper,
+                None => {
+                    let (node, style) = self.tree.get(open.id?).map(|b| (b.node, b.style))?;
+                    let style = styles.anonymous(style, Display::Block);
+                    let wrapper = self.tree.push(LayoutBox::new(BoxKind::Block, node, style));
+                    self.tree.append(into, wrapper);
+                    self.continuations += 1;
+                    if let Some(open) = self.open.get_mut(index) {
+                        open.cut = Some(wrapper);
+                    }
+                    wrapper
+                }
+            };
+            into = wrapper;
+        }
+        Some(into)
+    }
+
+    /// An inline still cut when it closes ends with the block that cut it,
+    /// unless it has edges: then its end edge is on a line after the block,
+    /// in a continuation (`inline-box-around-block-edges`).
+    fn close_cut_inline(&mut self, styles: &Styles) {
+        let Some(index) = self.open.len().checked_sub(1) else {
             return;
+        };
+        let cut = self
+            .open
+            .get(index)
+            .filter(|o| o.cut.is_some())
+            .and_then(|o| o.id);
+        if cut.is_some_and(|id| self.has_inline_edges(id, styles)) {
+            self.continue_cut_inlines(index);
         }
-        for open in self.open.get_mut(container + 1..=parent).unwrap_or(&mut []) {
-            open.cut = true;
-        }
+    }
+
+    /// Whether the inline box `id` has a horizontal margin, border or
+    /// padding, which makes a line box even with nothing in it (CSS 2.1
+    /// §9.4.2), so it is kept when a block cuts it.
+    fn has_inline_edges(&self, id: BoxId, styles: &Styles) -> bool {
+        let Some(style) = self.tree.get(id).map(|b| styles.get(b.style)) else {
+            return false;
+        };
+        // An inline's `auto` margin is 0 (§10.3.1).
+        let zero_margin =
+            |m| matches!(m, LengthAuto::Auto) || m == LengthAuto::Length(LengthPercentage::ZERO);
+        !(zero_margin(style.margin.left)
+            && zero_margin(style.margin.right)
+            && style.border_width.left == 0.0
+            && style.border_width.right == 0.0
+            && style.padding.left == LengthPercentage::ZERO
+            && style.padding.right == LengthPercentage::ZERO)
     }
 
     /// If the box at `open[parent]` was cut, replaces it and the cut boxes
     /// around it by continuations, so that what comes next follows the
     /// block that cut them.
     fn continue_cut_inlines(&mut self, parent: usize) {
-        if !self.open.get(parent).is_some_and(|o| o.cut) {
+        if self.open.get(parent).is_none_or(|o| o.cut.is_none()) {
             return;
         }
         let first = (0..=parent)
             .rev()
-            .take_while(|&index| self.open.get(index).is_some_and(|o| o.cut))
+            .take_while(|&index| self.open.get(index).is_some_and(|o| o.cut.is_some()))
             .last()
             .unwrap_or(parent);
         for index in first..=parent {
@@ -234,7 +313,7 @@ impl Builder<'_> {
             if let Some(open) = self.open.get_mut(index) {
                 *open = Open {
                     id: Some(continuation),
-                    cut: false,
+                    cut: None,
                 };
             }
             self.continuations += 1;
