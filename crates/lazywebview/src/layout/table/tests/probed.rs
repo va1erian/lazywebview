@@ -293,3 +293,57 @@ fn an_overlapping_colspan_keeps_the_rowspan_slots() {
     assert_box(&r, wide, [11.0, 333.0, 42.0, 20.0]);
     assert_box(&r, e, [55.0, 355.0, 20.0, 20.0]);
 }
+
+/// Probed (`table-cell-max-width`): `max-width` caps a cell's min-content
+/// as well as its max-content, so its text overflows the column; a
+/// `min-width` above it wins.
+#[test]
+fn cell_max_width_caps_min_content_and_min_width_wins() {
+    let mut page = Page::new();
+    let px = |s: &mut ComputedStyle, min: Option<f32>, max: f32| {
+        s.max_width = MaxSize::Length(LengthPercentage::px(max));
+        if let Some(min) = min {
+            s.min_width = LengthAuto::Length(LengthPercentage::px(min));
+        }
+    };
+    let mut cells = Vec::new();
+    for (min, max) in [(None, 100.0), (Some(120.0), 80.0)] {
+        let t = page.element(page.body, known::TABLE, &[], bordered());
+        let (_, tr) = page.group_and_row(t);
+        let style = cell().border(1.0).with(|s| px(s, min, max));
+        cells.push((t, page.cell(tr, &[], style, words("aaaaaaaaaa bbb"))));
+    }
+    let r = page.render(&[(cells[0].0, 8.0), (cells[1].0, 50.0)]);
+    assert_box(&r, cells[0].1, [11.0, 11.0, 104.0, 36.0]);
+    assert_box(&r, cells[1].1, [11.0, 53.0, 124.0, 36.0]);
+}
+
+/// Probed (`table-max-height`): `max-height` holds a table's `height` down
+/// but the rows never shrink for it, and alone it does nothing.
+#[test]
+fn table_max_height_only_caps_its_height() {
+    let mut page = Page::new();
+    let max = |s: &mut ComputedStyle| s.max_height = MaxSize::Length(LengthPercentage::px(100.0));
+    let mut tables = Vec::new();
+    for (style, rows) in [
+        (bordered().height(200.0).with(max), 1),
+        (
+            bordered().with(|s| s.max_height = MaxSize::Length(LengthPercentage::px(20.0))),
+            3,
+        ),
+        (bordered().height(50.0).with(max), 2),
+    ] {
+        let t = page.element(page.body, known::TABLE, &[], style);
+        let (tbody, tr) = page.group_and_row(t);
+        td(&mut page, tr, &[], "a");
+        for _ in 1..rows {
+            let tr = page.element(tbody, known::TR, &[], row());
+            td(&mut page, tr, &[], "a");
+        }
+        tables.push(t);
+    }
+    let r = page.render(&[(tables[0], 8.0), (tables[1], 108.0), (tables[2], 178.0)]);
+    assert_box(&r, tables[0], [8.0, 8.0, 26.0, 100.0]);
+    assert_box(&r, tables[1], [8.0, 108.0, 26.0, 70.0]);
+    assert_box(&r, tables[2], [8.0, 178.0, 26.0, 50.0]);
+}
