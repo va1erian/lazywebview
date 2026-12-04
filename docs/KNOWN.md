@@ -69,6 +69,20 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
   `style` layer only, layout is right. `block-float-held-percent-edge`
   (style 0.8).
+- An unloaded inline image whose box comes from its `width` and `height`
+  attributes' ratio (one side `auto`, as `img{height:auto}` makes it) sits
+  on its bottom edge for us. Chrome lays it out as its fallback content, an
+  inline-block whose baseline is about 20 px below its content top at
+  16 px, so each such line is 3 px shorter in Chrome and the text beside it
+  rides higher. The cause of the exact offset is not pinned down.
+  `inline-images-unloaded-baseline` (layout 0.167).
+- An element whose fragments are all empty (an inline around a block that
+  is 0 px tall, such as an unloaded `alt=""` image with `display:block`):
+  `getBoundingClientRect` returns the first rectangle in that case, the dump
+  the union of them. The fix belongs to the dump's box (`dump/`): when every
+  fragment rectangle has a zero width or height, report the first.
+  `inline-box-around-empty-block` (layout 0.786; its third case also needs
+  the block-in-inline row below).
 
 **Style**
 
@@ -114,6 +128,16 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   Combining marks and default ignorables are matched from a table measured in
   Chrome; Indic marks that join their base keep an advance in Chrome and are
   not in it.
+- Chrome's fixed-font rule sits in a cascade layer (`tools/reference.py`), so
+  a stylesheet's `font-family: x !important` no longer beats it
+  (`css-important-font-family`). A `style` attribute's `!important` still
+  does; no fixture or mail has one. `docs/DUMP.md` and lwv's copy of the
+  rule (`crates/lwv/src/main.rs`) still show the unlayered rule; lwv
+  measures every family as LwFixed, so its copy needs no layer.
+- m02 at 320 px (text 0.990): lazywebview gives a few whitespace text
+  nodes after an inline-block that fills its `font-size: 0` cell a 0 × 0
+  rectangle at the line's end, where Chrome gives none. Invisible, and not
+  reduced to a fixture yet: a cell of the same shape scores 1.0.
 - Real mode is scored only on Windows with an awake desktop. `ink` has no
   recorded entries yet, and `parse-entities-bidi` has none at all; the real
   entries of `parse-entities-nonlatin` predate the split of its Arabic text, so
