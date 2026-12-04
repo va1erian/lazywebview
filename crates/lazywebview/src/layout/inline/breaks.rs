@@ -16,7 +16,7 @@
 //! `kAfterSpaceRun`, against LB13–LB17: `aaaa : b` and `( b` break after
 //! the space), and on both sides of an atomic inline's U+FFFC whatever its
 //! neighbour (no-break space, word joiner, `,` `.` `(` `)`), except before
-//! a space or a line break, which never start a line.
+//! a space, tab or line break, which never start a line.
 
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
 
@@ -109,9 +109,10 @@ fn beside_atomic(before: char, after: char) -> bool {
 /// Whether `word-break: keep-all` forbids the break between `before` and
 /// `after` (CSS Text 3 §5.2). Blink keeps two letters or digits together
 /// unless one is of a script broken by dictionary (`ComplexContext`), and
-/// judges a combining mark by the character it is on: the caller passes
-/// that as `before`. `is_alphanumeric` stands in for the general
-/// categories L and N; emoji are neither, so `語😀` still breaks
+/// judges a combining mark by the one character before it: the caller
+/// passes that as `before`. `is_alphanumeric` stands in, approximately,
+/// for the general categories L and N (it also takes a few symbols such as
+/// circled letters); emoji are neither, so `語😀` still breaks
 /// (`inline-break-keep-all`).
 pub fn keeps_together(before: char, after: char) -> bool {
     keeps(before) && keeps(after)
@@ -121,10 +122,13 @@ fn keeps(c: char) -> bool {
     c.is_alphanumeric() && break_property(u32::from(c)) != BreakClass::ComplexContext
 }
 
-/// Whether `c` is a combining mark, which `word-break: keep-all` sees
-/// through to the character it is on.
+/// Whether `c` is a combining mark (general category M), which
+/// `word-break: keep-all` sees through: UAX #14's class CM without the
+/// controls and format characters (ZWNJ, bidi controls, tags) it also holds.
 pub fn is_mark(c: char) -> bool {
     break_property(u32::from(c)) == BreakClass::CombiningMark
+        && !c.is_control()
+        && !matches!(c, '\u{61c}' | '\u{200c}'..='\u{206f}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Whether `word-break: break-all` adds a break between `before` and
@@ -232,8 +236,8 @@ mod tests {
 
     #[test]
     fn a_space_run_allows_a_break_before_anything() {
-        // `inline-break-space-before-punctuation`: UAX #14 keeps these
-        // with the word before (LB13, LB14, LB16); Chrome breaks.
+        // `inline-break-space-before-punctuation`: UAX #14 forbids the
+        // break after these spaces (LB13, LB14, LB16); Chrome breaks.
         for text in [
             "ab : c", "ab ; c", "ab ! c", "ab ? c", "ab ) c", "ab / c", "ab , c",
         ] {
@@ -281,6 +285,8 @@ mod tests {
         assert!(!keeps_together('\u{e44}', '\u{e17}'));
         assert!(is_mark('\u{301}'));
         assert!(!is_mark('a'));
+        assert!(!is_mark('\u{200c}'));
+        assert!(!is_mark('\u{1}'));
     }
 
     #[test]

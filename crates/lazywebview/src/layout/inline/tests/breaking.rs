@@ -1,6 +1,7 @@
-//! Break opportunities as Chrome takes them, from
-//! `inline-break-space-before-punctuation`, `inline-atomic-nbsp-breaks` and
-//! `inline-break-keep-all` (800 px, fixed mode).
+//! Break opportunities as Chrome takes them (800 px, fixed mode): the
+//! first two read off `inline-break-space-before-punctuation` and
+//! `inline-atomic-nbsp-breaks`; the keep-all ones are derived from the
+//! rules `inline-break-keep-all` shows, on text of their own.
 
 use super::lay_out;
 use crate::dom::known;
@@ -66,4 +67,20 @@ fn keep_all_sees_through_combining_marks() {
     let text = page.text(div, "\u{6f22}\u{301}\u{5b57}\u{3002}\u{6f22}");
     let laid = lay_out(&page, 800.0);
     laid.assert_lines(text, &[[8.0, 8.0, 64.0, 16.0], [8.0, 24.0, 16.0, 16.0]]);
+}
+
+#[test]
+fn keep_all_sees_through_a_mark_that_starts_an_inline_box() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, |s| {
+        s.width = px(40.0);
+        s.inherited.word_break = WordBreak::KeepAll;
+    });
+    page.text(div, "\u{6f22}");
+    let span = page.element(div, known::SPAN, |_| {});
+    page.text(span, "\u{301}\u{5b57}\u{3002}");
+    let after = page.text(div, "\u{6f22}");
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(span, [24.0, 8.0, 48.0, 16.0]);
+    laid.assert_lines(after, &[[8.0, 24.0, 16.0, 16.0]]);
 }
