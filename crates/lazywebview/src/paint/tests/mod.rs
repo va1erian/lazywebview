@@ -9,5 +9,6 @@ mod clips;
 mod collapsed;
 mod links;
 mod order;
+mod positioned;
 mod stress;
 mod text;
