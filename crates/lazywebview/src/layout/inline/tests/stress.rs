@@ -159,3 +159,25 @@ fn a_word_cut_anywhere_measures_each_distinct_character_once() {
     // The word whole, then `x` and `y` alone.
     assert!(host.measured <= 4, "measured {} times", host.measured);
 }
+
+/// Past the budget the boxes open around the text are not carried from
+/// line to line, so each of these lines costs its own pieces, not 250.
+#[test]
+fn lines_past_the_budget_cost_their_pieces_not_the_nesting_depth() {
+    on_render_stack(|| {
+        let mut page = Page::new();
+        let mut parent = page.element(page.body, known::DIV, |s| s.width = px(0.0));
+        for _ in 0..250 {
+            parent = page.element(parent, known::SPAN, |_| {});
+        }
+        let node = page.text(parent, &"a ".repeat(50_000));
+        let started = std::time::Instant::now();
+        let laid = lay_out(&page, 800.0);
+        let elapsed = started.elapsed();
+        assert_eq!(laid.line_count(node), 50_000);
+        assert!(laid.fragments < 2_000_000, "{} fragments", laid.fragments);
+        // Under a second in a debug build; far above it if every line
+        // carried the 250 boxes.
+        assert!(elapsed.as_secs() < 20, "{elapsed:?}");
+    });
+}

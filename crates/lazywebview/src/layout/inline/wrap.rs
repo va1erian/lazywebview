@@ -5,8 +5,7 @@
 //! after it starts the next line. A piece is only ever re-examined once,
 //! after such a rewind, so breaking is linear in the content. With no
 //! opportunity on the line the overflowing word stays, unless
-//! `overflow-wrap`/`word-break` let it be cut between characters (each
-//! character measured once, as it is reached).
+//! `overflow-wrap`/`word-break` let it be cut between characters.
 //!
 //! Inline boxes that span a break are closed at the end of one line and
 //! opened again at the start of the next, without the edges (margin,
@@ -92,6 +91,9 @@ pub struct Breaker {
     /// Pieces before this are floats already placed: a rewind past one
     /// leaves it where it went.
     floated: usize,
+    /// Past the fragment budget: boxes open at a line's start are not
+    /// opened again on it, so a line costs its own pieces, not the depth.
+    flat: bool,
 }
 
 /// What the breaker reads.
@@ -129,7 +131,18 @@ impl Breaker {
             partial: None,
             open: Vec::new(),
             floated: 0,
+            flat: false,
         }
+    }
+
+    /// Stops carrying inline boxes over from line to line.
+    pub fn flatten(&mut self) {
+        self.flat = true;
+        self.open.clear();
+    }
+
+    pub fn is_flat(&self) -> bool {
+        self.flat
     }
 
     /// Whether every piece is on a line.
@@ -353,6 +366,23 @@ impl Breaker {
         indent: f32,
     ) -> Line {
         let hang = trim_end(cx, out);
+        if !self.flat {
+            self.carry_over(out);
+        }
+        let width = out
+            .iter()
+            .fold(indent, |sum, placed| clamp_px(sum + placed.width));
+        Line {
+            width: clamp_px(width - hang),
+            hang,
+            forced,
+            last: self.done(cx),
+        }
+    }
+
+    /// Closes the boxes still open at the end of `out` and keeps them to
+    /// open again on the next line.
+    fn carry_over(&mut self, out: &mut Vec<Placed>) {
         // `out` starts by opening again the boxes open before it, so
         // replaying it alone gives the boxes open after it.
         let mut open = std::mem::take(&mut self.open);
@@ -374,22 +404,12 @@ impl Breaker {
             });
         }
         self.open = open;
-        let width = out
-            .iter()
-            .fold(indent, |sum, placed| clamp_px(sum + placed.width));
-        Line {
-            width: clamp_px(width - hang),
-            hang,
-            forced,
-            last: self.done(cx),
-        }
     }
 }
 
 /// Removes the collapsible spaces at the end of the line in `out`
 /// (CSS Text 3 §4.1.2), through box ends, empty boxes and the forced
-/// break ending it, and returns the
-/// width of the preserved spaces left hanging there.
+/// break ending it, and returns the width of the spaces left hanging.
 fn trim_end(cx: &Context<'_>, out: &mut [Placed]) -> f32 {
     for placed in out.iter_mut().rev() {
         let Kind::Text(text) = &mut placed.kind else {

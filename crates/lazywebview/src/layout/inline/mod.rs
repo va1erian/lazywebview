@@ -52,8 +52,9 @@ use crate::style::{ComputedStyle, StyleId, TextAlign};
 /// of its content (a word cut anywhere makes a line per character): an
 /// inline box spanning many lines is cut once per line, so a hostile page
 /// nesting boxes deep around a long text could otherwise make depth × lines
-/// of them. Lines past the budget are emitted without their inline boxes:
-/// their text and atomic inlines stay, undecorated.
+/// of them. Lines past the budget are laid out without the inline boxes
+/// open across them: their text and atomic inlines stay, undecorated, and
+/// those boxes no longer weigh on the lines' heights.
 const FRAGMENTS_PER_PIECE: usize = 8;
 
 /// C2's per-render memo: each container's prepared content, so intrinsic
@@ -271,6 +272,9 @@ fn lay_out(
     let mut spent = 0usize;
     let mut y = 0.0f32;
     while !breaker.done(&context) {
+        if spent > budget {
+            breaker.flatten();
+        }
         placer.start_line(y, strut);
         let available = placer.room.1;
         let Some(line) = breaker.next_line(
@@ -290,10 +294,8 @@ fn lay_out(
         vertical.compute(&vertical_parts, &placed, empty);
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
-        placement.flat = spent > budget;
-        if !placement.flat {
-            spent = spent.saturating_add(placed.len());
-        }
+        placement.flat = breaker.is_flat();
+        spent = spent.saturating_add(placed.len());
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
         placer.out.push(Child {
