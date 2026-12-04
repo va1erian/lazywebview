@@ -71,7 +71,9 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   inline-block whose baseline is about 20 px below its content top at
   16 px, so each such line is 3 px shorter in Chrome and the text beside it
   rides higher. The cause of the exact offset is not pinned down.
-  `inline-images-unloaded-baseline` (layout 0.167).
+  `inline-images-unloaded-baseline` (layout 0.167, text 0.0). In quirks
+  mode an unloaded image with only `height="50%"` in an `auto`-high table
+  cell is 10 px high for us (half the cell) and 20 px in Chrome. No fixture.
 - An element whose fragments are all empty (an inline around a block that
   is 0 px tall, such as an unloaded `alt=""` image with `display:block`):
   `getBoundingClientRect` returns the first rectangle in that case, the dump

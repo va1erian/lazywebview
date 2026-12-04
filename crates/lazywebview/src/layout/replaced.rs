@@ -9,8 +9,9 @@
 //! `src`) is laid out the way Chrome lays out a broken image: an empty box
 //! of the size the page gives it, or its alt text beside a 16 px icon,
 //! wrapping under it (`alt.rs`); `unloaded.rs` says which, and with what
-//! `width` and `height`. An inline alt-text box shrinks to fit; a floated
-//! one with an `auto` width too; any other is sized like a block.
+//! `width` and `height`. An inline alt-text box shrinks to fit, as does an
+//! inline-block or floated one with an `auto` width; any other is sized
+//! like a block.
 //!
 //! Inline layout lays the box out through [`LayoutContext::layout`] as an
 //! atomic inline and aligns it by [`Laid::baselines`], which only the
@@ -35,7 +36,7 @@ use super::tree::BoxId;
 use crate::dom::{NodeId, known};
 use crate::geom::{Edges, Point, Size};
 use crate::limits::{MAX_COORDINATE, clamp_px};
-use crate::style::computed::LengthAuto;
+use crate::style::computed::{LengthAuto, MaxSize};
 use crate::style::{ComputedStyle, Display, Float, StyleId};
 
 /// The broken-image icon Chrome shows, in CSS px.
@@ -56,11 +57,19 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
         Source::Alt { .. } => alt::widths(cx, id),
         Source::Natural { natural, sizes } => {
             let mut constraints = Constraints::of(style, sizes, 0.0, None, pb);
-            if sizes.0 == style.width {
+            // The caller applies the image's own `width` and its limits,
+            // taking a percentage as `auto`; when the width is not the
+            // image's own (`is_inline_alt_text`), that is done here.
+            let own = sizes.0 == style.width;
+            if own || !is_absolute(sizes.0) {
                 constraints.width = None;
             }
-            constraints.min_width = 0.0;
-            constraints.max_width = MAX_COORDINATE;
+            if own || !is_absolute(style.min_width) {
+                constraints.min_width = 0.0;
+            }
+            if own || !matches!(style.max_width, MaxSize::Length(l) if l.is_absolute()) {
+                constraints.max_width = MAX_COORDINATE;
+            }
             let width = used_size(natural, &constraints).width;
             IntrinsicWidths {
                 min: width,
@@ -106,7 +115,11 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
                 constraints.width = Some(clamp_px(width - pb.0).max(0.0));
                 (constraints.min_width, constraints.max_width) = (0.0, MAX_COORDINATE);
             }
-            let fixed = constraints.width.is_some() && constraints.height.is_some();
+            // Sides quirks mode copied (`unloaded.rs`) do not fix the box:
+            // the image's arrival still resizes it.
+            let fixed = constraints.width.is_some()
+                && constraints.height.is_some()
+                && sizes == (style.width, style.height);
             (used_size(natural, &constraints), None, fixed)
         }
     };
@@ -236,6 +249,10 @@ fn image_size(cx: &mut LayoutContext<'_>, id: BoxId, node: NodeId) -> Option<Siz
         *slot = Some(size);
     }
     size
+}
+
+fn is_absolute(length: LengthAuto) -> bool {
+    matches!(length, LengthAuto::Length(length) if length.is_absolute())
 }
 
 /// Horizontal and vertical borders plus paddings.

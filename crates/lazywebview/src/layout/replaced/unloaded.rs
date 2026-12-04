@@ -11,8 +11,8 @@
 //!    image in quirks mode, stays a replaced box of that size.
 //! 4. Otherwise an inline one (`display: inline`, never a float) loses its
 //!    `width` and `height`, and shows its alt text, or nothing for
-//!    `alt=""`, or the 16 px icon without `alt`. A block-level or floated
-//!    one keeps them.
+//!    `alt=""`, or the 16 px icon without `alt`. Any other (block-level,
+//!    inline-block, floated) keeps them.
 //!
 //! `inline-images-unloaded`, `inline-images-unloaded-ratio` and
 //! `inline-images-unloaded-quirks` pin each step.
@@ -65,9 +65,13 @@ pub fn unloaded<'d>(document: &'d Document, node: NodeId, style: &ComputedStyle)
         .attribute(node, known::ALT)
         .filter(|alt| !alt.is_empty());
     if sized && (quirks || alt.is_none()) {
+        // A side CSS leaves to the content takes the fallback box's: the
+        // icon in its 1 px border and 1 px padding, proportioned by the
+        // ratio if there is one (`inline-images-unloaded-ratio`).
+        let side = ICON + 4.0;
         let shown = Shown::Box(Natural {
-            width: None,
-            height: None,
+            width: Some(side),
+            height: Some(ratio.map_or(side, |ratio| side / ratio)),
             ratio,
         });
         return Unloaded {

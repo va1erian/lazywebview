@@ -4,6 +4,7 @@
 //! does; each has its own idea of what to make of it.
 
 use crate::geom::Color;
+use crate::limits::MAX_IMAGE_DIMENSION;
 
 /// A `width`, `height` or other length attribute.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,7 +60,10 @@ pub fn dimension(value: &str) -> Option<Dimension> {
 pub fn attribute_ratio(width: &str, height: &str) -> Option<f32> {
     match (dimension(width)?, dimension(height)?) {
         (Dimension::Px(width), Dimension::Px(height)) if width > 0.0 && height > 0.0 => {
-            Some(width / height).filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+            // Bounded like an image's own ratio, so no side follows from
+            // it as an infinity.
+            let side = |value: f32| value.clamp(1.0 / MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION);
+            Some(side(width) / side(height))
         }
         _ => None,
     }
@@ -232,7 +236,8 @@ mod tests {
         assert_eq!(attribute_ratio("120", ""), None);
         let huge = "9".repeat(400);
         assert_eq!(attribute_ratio(&huge, &huge), Some(1.0));
-        assert_eq!(attribute_ratio(&huge, "0.0000001"), None);
+        let steep = attribute_ratio(&huge, "0.0000001").unwrap_or(f32::INFINITY);
+        assert!(steep.is_finite() && steep <= MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION);
     }
 
     #[test]

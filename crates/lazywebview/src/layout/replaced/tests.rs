@@ -190,6 +190,9 @@ fn quirks_mode_keeps_the_size_of_an_unloaded_image() {
     let sizes: Vec<_> = laid.iter().map(|(l, _)| size(l)).collect();
     assert_eq!(sizes, [[100.0, 50.0], [100.0, 100.0]]);
     assert!(laid.first().is_some_and(|(l, _)| l.baselines.is_none()));
+    // The copied side is not the page's: the image's arrival resizes it.
+    let depends: Vec<_> = laid.iter().map(|&(_, d)| d).collect();
+    assert_eq!(depends, [false, true]);
 }
 
 /// Intrinsic sizing and layout both need the natural size; the host is
