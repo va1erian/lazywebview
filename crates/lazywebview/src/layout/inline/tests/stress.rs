@@ -24,7 +24,9 @@ fn a_100k_character_word_overflows_one_line_or_wraps_when_allowed() {
     let (page, node) = paragraph(&word, |_| {});
     let laid = lay_out(&page, 800.0);
     assert_eq!(laid.widths(node), [1_600_000.0]);
-    let (page, node) = paragraph(&word, |s| s.inherited.overflow_wrap = OverflowWrap::BreakWord);
+    let (page, node) = paragraph(&word, |s| {
+        s.inherited.overflow_wrap = OverflowWrap::BreakWord
+    });
     let laid = lay_out(&page, 800.0);
     assert_eq!(laid.line_count(node), 100_000_usize.div_ceil(18));
     let (page, node) = paragraph(&word, |s| s.inherited.word_break = WordBreak::BreakAll);

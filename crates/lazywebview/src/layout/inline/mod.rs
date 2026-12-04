@@ -268,9 +268,14 @@ fn lay_out(
     while !breaker.done(&context) && spent <= budget {
         placer.start_line(y, strut);
         let available = placer.room.1;
-        let Some(line) =
-            breaker.next_line(&context, &mut *cx.host, &mut placer, available, indent, &mut placed)
-        else {
+        let Some(line) = breaker.next_line(
+            &context,
+            &mut *cx.host,
+            &mut placer,
+            available,
+            indent,
+            &mut placed,
+        ) else {
             break;
         };
         spent = spent.saturating_add(placed.len());
@@ -295,7 +300,13 @@ fn lay_out(
         y = placer.clear_after(&placed, y);
     }
     placer.start_line(y, 0.0);
-    (container, LinesLaid { height: y, baselines })
+    (
+        container,
+        LinesLaid {
+            height: y,
+            baselines,
+        },
+    )
 }
 
 /// `text-indent`, for the container's first formatted line: an anonymous
@@ -383,7 +394,11 @@ fn separators(placed: &[Placed], prepared: &Prepared, hanging: bool) -> usize {
             trailing = string.len() - string.trim_end_matches(' ').len();
         }
     }
-    if hanging { count - trailing.min(count) } else { count }
+    if hanging {
+        count - trailing.min(count)
+    } else {
+        count
+    }
 }
 
 /// Places the floats met among the lines.
@@ -433,7 +448,11 @@ impl Placer<'_, '_> {
             return;
         };
         let side = self.styles.get(item_ref.style).float;
-        let side = if side == Float::None { Float::Left } else { side };
+        let side = if side == Float::None {
+            Float::Left
+        } else {
+            side
+        };
         let margin_box = Size {
             width: clamp_px(laid.size.width + laid.margin.left + laid.margin.right).max(0.0),
             height: clamp_px(laid.size.height + laid.margin.top + laid.margin.bottom).max(0.0),

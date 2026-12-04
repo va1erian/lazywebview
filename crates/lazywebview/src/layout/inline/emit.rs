@@ -168,9 +168,13 @@ pub fn line(
         width: placement.width,
         height: vertical.height,
     };
-    let fragment = cx
-        .fragments
-        .push(kind, None, parts.style, size, kids.get(base..).unwrap_or(&[]));
+    let fragment = cx.fragments.push(
+        kind,
+        None,
+        parts.style,
+        size,
+        kids.get(base..).unwrap_or(&[]),
+    );
     kids.truncate(base);
     fragment
 }

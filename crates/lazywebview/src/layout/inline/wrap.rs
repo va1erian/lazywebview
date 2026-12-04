@@ -14,9 +14,9 @@
 
 use std::ops::Range;
 
+use super::Prepared;
 use super::items::{Item, ItemKind};
 use super::pieces::{self, Piece, PieceKind, Spacing, Word};
-use super::Prepared;
 use crate::host::Host;
 use crate::limits::clamp_px;
 use crate::style::{OverflowWrap, Styles, WordBreak};
@@ -40,9 +40,13 @@ pub enum Kind {
     /// spaces that collapse at the line end already cut off.
     Text(Range<u32>),
     /// An inline box starts; `edge` unless it started on an earlier line.
-    Open { edge: bool },
+    Open {
+        edge: bool,
+    },
     /// An inline box ends; `edge` unless it continues on the next line.
-    Close { edge: bool },
+    Close {
+        edge: bool,
+    },
     Atomic,
     Break,
     Newline,
@@ -86,6 +90,9 @@ pub struct Breaker {
     partial: Option<(u32, f32)>,
     /// Items of the inline boxes open at the start of the next line.
     open: Vec<u32>,
+    /// Pieces before this are floats already placed: a rewind past one
+    /// leaves it where it went.
+    floated: usize,
 }
 
 /// What the breaker reads.
@@ -122,6 +129,7 @@ impl Breaker {
             position: 0,
             partial: None,
             open: Vec::new(),
+            floated: 0,
         }
     }
 
@@ -281,7 +289,12 @@ impl Breaker {
                     break;
                 }
                 PieceKind::Float => {
+                    let placed = self.position < self.floated;
                     self.position += 1;
+                    if placed {
+                        continue;
+                    }
+                    self.floated = self.position;
                     let now = !content || x + cx.width(item) <= available + EPSILON;
                     if let Some((_, width)) = floats.float(item, now) {
                         available = width;
@@ -351,7 +364,9 @@ impl Breaker {
             });
         }
         self.open = open;
-        let width = out.iter().fold(0.0, |sum, placed| clamp_px(sum + placed.width));
+        let width = out
+            .iter()
+            .fold(0.0, |sum, placed| clamp_px(sum + placed.width));
         Line {
             width: clamp_px(width - hang),
             hang,

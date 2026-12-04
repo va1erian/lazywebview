@@ -24,8 +24,14 @@ fn lines(text: &str, style: impl FnOnce(&mut ComputedStyle)) -> Vec<[f32; 2]> {
 
 #[test]
 fn center_and_right_align_the_line() {
-    assert_eq!(lines("centre", |s| s.inherited.text_align = TextAlign::Center), [[110.0, 96.0]]);
-    assert_eq!(lines("right", |s| s.inherited.text_align = TextAlign::Right), [[228.0, 80.0]]);
+    assert_eq!(
+        lines("centre", |s| s.inherited.text_align = TextAlign::Center),
+        [[110.0, 96.0]]
+    );
+    assert_eq!(
+        lines("right", |s| s.inherited.text_align = TextAlign::Right),
+        [[228.0, 80.0]]
+    );
 }
 
 #[test]
@@ -34,7 +40,13 @@ fn justify_fills_every_line_but_the_last() {
     let justified = lines(text, |s| s.inherited.text_align = TextAlign::Justify);
     assert_eq!(
         justified,
-        [[8.0, 300.0], [8.0, 300.0], [8.0, 300.0], [8.0, 300.0], [8.0, 64.0]]
+        [
+            [8.0, 300.0],
+            [8.0, 300.0],
+            [8.0, 300.0],
+            [8.0, 300.0],
+            [8.0, 64.0]
+        ]
     );
 }
 
@@ -91,7 +103,13 @@ fn spaced_text_centres_and_justifies() {
     );
     assert_eq!(
         justified,
-        [[8.0, 171.0], [8.0, 300.0], [8.0, 300.0], [8.0, 300.0], [8.0, 285.0]]
+        [
+            [8.0, 171.0],
+            [8.0, 300.0],
+            [8.0, 300.0],
+            [8.0, 300.0],
+            [8.0, 285.0]
+        ]
     );
 }
 

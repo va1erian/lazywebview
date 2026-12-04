@@ -7,13 +7,13 @@ mod spacing;
 mod stress;
 mod white_space;
 
+use crate::dom::NodeId;
 use crate::geom::{Rect, Size};
 use crate::host::{FontId, FontMetrics, FontRequest, Host};
 use crate::layout::block::fixture::Page;
 use crate::layout::context::LayoutContext;
 use crate::layout::fragment::{FragmentKind, Visit};
 use crate::layout::tree::build::build;
-use crate::dom::NodeId;
 
 /// LwFixed as `lwv --mode fixed` measures it: every code point 1em, ascent
 /// 0.8em, descent 0.2em, x-height 0.8em (Chrome's for the font).
@@ -114,7 +114,11 @@ impl Laid {
     }
 
     pub fn height(&self, node: NodeId) -> Option<f32> {
-        self.boxes.get(node.index()).copied().flatten().map(|rect| rect.height)
+        self.boxes
+            .get(node.index())
+            .copied()
+            .flatten()
+            .map(|rect| rect.height)
     }
 }
 

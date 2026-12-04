@@ -100,7 +100,11 @@ fn nowrap_overflows_and_break_spaces_wraps_inside_spaces() {
     );
 }
 
-fn lay_paragraph(width: f32, text: &str, style: impl FnOnce(&mut crate::style::ComputedStyle)) -> Vec<f32> {
+fn lay_paragraph(
+    width: f32,
+    text: &str,
+    style: impl FnOnce(&mut crate::style::ComputedStyle),
+) -> Vec<f32> {
     let mut page = Page::new();
     let p = page.element(page.body, known::P, |s| {
         s.width = px(width);

@@ -14,7 +14,7 @@
 //! it, or if it has borders, padding or margins. So an image alone on a
 //! line (in a table cell, say) makes the line exactly as tall as itself.
 
-use super::items::{Face, line_height, layout_unit_round};
+use super::items::{Face, layout_unit_round, line_height};
 use super::wrap::{Kind, Placed};
 use crate::layout::block::sizing;
 use crate::layout::context::Laid;
@@ -105,7 +105,8 @@ impl Vertical {
             let slot = match (&piece.kind, item) {
                 (Kind::Open { .. }, Some(item)) => {
                     let style = parts.styles.get(item.style);
-                    let slot = self.open_slot(parts, current, item.style, item.face, has_edges(style));
+                    let slot =
+                        self.open_slot(parts, current, item.style, item.face, has_edges(style));
                     self.stack.push(slot);
                     slot
                 }
@@ -229,7 +230,11 @@ impl Vertical {
 
     /// Sizes the line and gives every slot its baseline.
     fn place(&mut self, empty: bool) {
-        let root = self.slots.first().and_then(|s| s.extent).unwrap_or_default();
+        let root = self
+            .slots
+            .first()
+            .and_then(|s| s.extent)
+            .unwrap_or_default();
         let (mut ascent, mut descent) = (root.ascent, root.descent);
         for slot in self.slots.iter().skip(1) {
             let Some(extent) = slot.extent else {

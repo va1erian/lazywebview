@@ -59,14 +59,17 @@ impl Sums {
     }
 }
 
-pub fn widths(cx: &mut LayoutContext<'_>, container: BoxId, prepared: &Prepared) -> IntrinsicWidths {
+pub fn widths(
+    cx: &mut LayoutContext<'_>,
+    container: BoxId,
+    prepared: &Prepared,
+) -> IntrinsicWidths {
     let styles = cx.styles;
     let items = &prepared.items.items;
     let sticky = sticky_images(cx, container);
-    let indent = cx
-        .boxes
-        .get(container)
-        .map_or(0.0, |b| styles.get(b.style).inherited.text_indent.resolve(0.0));
+    let indent = cx.boxes.get(container).map_or(0.0, |b| {
+        styles.get(b.style).inherited.text_indent.resolve(0.0)
+    });
     let mut sums = Sums::default();
     sums.add(indent, indent);
     for (index, piece) in prepared.pieces.iter().enumerate() {

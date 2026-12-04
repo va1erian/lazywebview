@@ -207,8 +207,7 @@ pub fn collect(cx: &mut LayoutContext<'_>, container: BoxId) -> Items {
     };
     let boxes = cx.boxes;
     // The inline boxes open around the walk, each with its next child.
-    let mut stack: Vec<(Option<BoxId>, Option<BoxId>)> =
-        vec![(None, boxes.first_child(container))];
+    let mut stack: Vec<(Option<BoxId>, Option<BoxId>)> = vec![(None, boxes.first_child(container))];
     while let Some(top) = stack.last_mut() {
         let Some(child) = top.1 else {
             if let Some((Some(inline), _)) = stack.pop() {

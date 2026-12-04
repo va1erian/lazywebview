@@ -271,7 +271,13 @@ fn images_sit_on_the_baseline_or_where_vertical_align_puts_them() {
         s.vertical_align = VerticalAlign::Top;
     });
     let mut host = FixedHost {
-        images: vec![(IMAGE, Size { width: 1.0, height: 1.0 })],
+        images: vec![(
+            IMAGE,
+            Size {
+                width: 1.0,
+                height: 1.0,
+            },
+        )],
         ..FixedHost::default()
     };
     let laid = lay_out_with(&page, 800.0, &mut host);
@@ -289,14 +295,24 @@ fn images_sit_on_the_baseline_or_where_vertical_align_puts_them() {
 fn the_line_height_quirk_drops_the_strut_without_text() {
     let lay = |page: Page, div| {
         let mut host = FixedHost {
-            images: vec![(IMAGE, Size { width: 1.0, height: 1.0 })],
+            images: vec![(
+                IMAGE,
+                Size {
+                    width: 1.0,
+                    height: 1.0,
+                },
+            )],
             ..FixedHost::default()
         };
         let laid = lay_out_with(&page, 800.0, &mut host);
         laid.height(div)
     };
     for (quirks, text, expected) in [(false, "", 33.0), (true, "", 30.0), (true, "x", 33.0)] {
-        let mut page = if quirks { Page::new().quirks() } else { Page::new() };
+        let mut page = if quirks {
+            Page::new().quirks()
+        } else {
+            Page::new()
+        };
         let div = page.element(page.body, known::DIV, |_| {});
         let link = page.element(div, known::A, |_| {});
         page.element_with(link, known::IMG, &[(known::SRC, IMAGE)], |s| {
@@ -306,7 +322,11 @@ fn the_line_height_quirk_drops_the_strut_without_text() {
         if !text.is_empty() {
             page.text(div, text);
         }
-        assert_eq!(lay(page, div), Some(expected), "quirks {quirks}, text {text:?}");
+        assert_eq!(
+            lay(page, div),
+            Some(expected),
+            "quirks {quirks}, text {text:?}"
+        );
     }
 }
 
@@ -345,3 +365,32 @@ fn breaks_end_lines_and_empty_lines_keep_the_strut() {
     laid.assert_box(br5, [98.0, 118.0, 0.0, 10.0]);
 }
 
+/// A float too wide for what is left of its line goes below it, once, even
+/// when the line breaks before it and the breaker passes it again.
+#[test]
+fn a_float_that_does_not_fit_goes_below_its_line_once() {
+    let mut page = Page::new();
+    let div = page.element(page.body, known::DIV, |s| s.width = px(400.0));
+    page.text(div, "aaaaaaaaaaaaaaaaaaaaaa ");
+    let img = page.element_with(div, known::IMG, &[(known::SRC, IMAGE)], |s| {
+        s.width = px(30.0);
+        s.height = px(30.0);
+        s.margin.left = px(20.0);
+        s.margin.right = px(20.0);
+        s.float = crate::style::Float::Right;
+    });
+    let right = page.text(div, " right");
+    let mut host = FixedHost {
+        images: vec![(
+            IMAGE,
+            Size {
+                width: 1.0,
+                height: 1.0,
+            },
+        )],
+        ..FixedHost::default()
+    };
+    let laid = lay_out_with(&page, 800.0, &mut host);
+    laid.assert_box(img, [358.0, 24.0, 30.0, 30.0]);
+    laid.assert_lines(right, &[[8.0, 24.0, 80.0, 16.0]]);
+}
