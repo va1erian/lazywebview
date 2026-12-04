@@ -157,9 +157,8 @@ impl Frame {
 /// `width`, in `space`.
 ///
 /// For a block-level box in flow, `auto` margins share what is left of the
-/// available width (§10.3.3), never less than 0 on the containing block's
-/// start side (Chrome: a box wider than its container overflows at the
-/// end, not on both sides). With both margins set, a parent whose
+/// available width (§10.3.3); a box wider than its container overflows at
+/// the end, not on both sides (in ltr Chrome keeps `auto` margins at 0). With both margins set, a parent whose
 /// `text-align` is `-webkit-center` or `-webkit-right` (`<center>`,
 /// `align=center`) centres or right-aligns the box anyway
 /// (`table-align-nested-quirks`); otherwise the end margin is the one
@@ -209,6 +208,20 @@ pub fn inline_margins(cx: &LayoutContext<'_>, id: BoxId, space: Space, width: f3
         (_, LengthAuto::Auto) => (start_margin, free.max(0.0)),
         _ if rtl => (start_margin, clamp_px(end_margin + free)),
         _ => (start_margin, end_margin),
+    };
+    // §10.3.3: a box wider than its container treats `auto` margins as 0
+    // and over-constrains the end one, which Chrome reports only in rtl
+    // (in ltr the end margin keeps its computed value).
+    let (start_margin, end_margin) = if rtl && free < 0.0 {
+        let start_margin = if start == LengthAuto::Auto {
+            0.0
+        } else {
+            start_margin
+        };
+        let end_margin = clamp_px(space.available_width - width - start_margin);
+        (start_margin, end_margin)
+    } else {
+        (start_margin, end_margin)
     };
     if rtl {
         (end_margin, start_margin)

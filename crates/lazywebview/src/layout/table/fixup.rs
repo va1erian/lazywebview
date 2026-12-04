@@ -185,7 +185,7 @@ fn is_collapsible_white_space(
     };
     let collapses = matches!(
         styles.get(text.style).inherited.white_space,
-        WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine
+        WhiteSpace::Normal | WhiteSpace::Nowrap
     );
     let blank = text
         .node

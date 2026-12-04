@@ -119,8 +119,8 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, container: BoxId) -> Intrins
 /// `width`, as when the lines are laid out.
 pub fn has_line(cx: &mut LayoutContext<'_>, container: BoxId, width: f32) -> bool {
     let prepared = take(cx, container);
-    let quirks = cx.document.quirks_mode == QuirksMode::Quirks;
-    let found = prepared.items.make_a_line(cx.styles, width, quirks);
+    let full_quirks = cx.document.quirks_mode == QuirksMode::Quirks;
+    let found = prepared.items.make_a_line(cx.styles, width, full_quirks);
     put_back(cx, prepared, container);
     found
 }
@@ -179,7 +179,7 @@ fn lay_out(
         root_face,
         quirks: cx.document.quirks_mode != QuirksMode::NoQuirks,
     };
-    let quirks = cx.document.quirks_mode == QuirksMode::Quirks;
+    let full_quirks = cx.document.quirks_mode == QuirksMode::Quirks;
     let emit_parts = emit::Parts {
         prepared,
         styles,
@@ -253,7 +253,7 @@ fn lay_out(
                 continue;
             }
         }
-        let empty = is_empty(&placed, &resolved.edges, quirks);
+        let empty = is_empty(&placed, &resolved.edges, full_quirks);
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
         placement.flat = breaker.is_flat();

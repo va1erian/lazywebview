@@ -37,9 +37,10 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   16 px tall, Chrome's is 0).
 - Collapsed table borders (`border-collapse: collapse`: conflict resolution and
   the half-border outside the table) are in progress. Right-to-left
-  tables with collapsed borders are untested: the collapsed edges are
-  resolved by column index, so a cell's left and right borders may come out
-  swapped. No fixture.
+  tables with collapsed borders: layout mirrors the columns but resolves the
+  collapsed edges by column index as if column 0 were leftmost, while paint
+  resolves them from physical positions, so cells can be off by half a
+  border. No fixture.
 - `caption-side: bottom` is ignored: the caption is placed above the rows.
   `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
 - `position: absolute` is laid out in flow, so a `left: -9999px` preheader

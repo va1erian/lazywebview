@@ -249,8 +249,8 @@ impl Builder<'_> {
     }
 
     /// An inline still cut when it closes ends with the block that cut it,
-    /// unless it has edges: then its end edge is on a line after the block,
-    /// in a continuation (`inline-box-around-block-edges`).
+    /// unless it has an end edge: that is on a line after the block, in a
+    /// continuation (`inline-box-around-block-edges`).
     fn close_cut_inline(&mut self, styles: &mut Styles) {
         let Some(index) = self.open.len().checked_sub(1) else {
             return;
@@ -260,7 +260,10 @@ impl Builder<'_> {
             .get(index)
             .filter(|o| o.cut.is_some())
             .and_then(|o| o.id);
-        if cut.is_some_and(|id| self.has_inline_edges(id, styles)) {
+        let end_edge = cut
+            .and_then(|id| self.tree.get(id))
+            .is_some_and(|b| has_end_edge(styles.get(b.style)));
+        if end_edge {
             self.continue_cut_inlines(index, styles);
         }
     }
@@ -321,6 +324,25 @@ impl Builder<'_> {
             self.continuations += 1;
         }
     }
+}
+
+/// Whether `style` has an inline-end margin, border or padding.
+fn has_end_edge(style: &ComputedStyle) -> bool {
+    let (margin, border, padding) = match style.inherited.direction {
+        Direction::Ltr => (
+            style.margin.right,
+            style.border_width.right,
+            style.padding.right,
+        ),
+        Direction::Rtl => (
+            style.margin.left,
+            style.border_width.left,
+            style.padding.left,
+        ),
+    };
+    let no_margin =
+        matches!(margin, LengthAuto::Auto) || margin == LengthAuto::Length(LengthPercentage::ZERO);
+    !(no_margin && border == 0.0 && padding == LengthPercentage::ZERO)
 }
 
 /// `style` without its inline-start margin, border and padding, as a new
