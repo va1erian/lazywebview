@@ -112,7 +112,7 @@ impl Side {
         match index.checked_sub(self.settled.len()) {
             None => self.settled.get(index).copied(),
             Some(from_top) => {
-                let from_bottom = self.open.len().checked_sub(from_top + 1)?;
+                let from_bottom = self.open.len().checked_sub(from_top.saturating_add(1))?;
                 self.open.get(from_bottom).copied()
             }
         }
@@ -164,8 +164,8 @@ impl<'a> Window<'a> {
             if !(band.top < end || band.top <= top) {
                 break;
             }
-            self.next += 1;
-            self.entered += 1;
+            self.next = self.next.saturating_add(1);
+            self.entered = self.entered.saturating_add(1);
             if band.bottom <= top {
                 continue;
             }
