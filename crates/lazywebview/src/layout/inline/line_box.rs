@@ -336,14 +336,17 @@ fn raise(align: VerticalAlign, extent: Extent, parent: &Face, parent_style: &Com
 
 /// An atomic inline's margin box around its baseline: its last line's for
 /// an inline-block (its first row's for an inline table, its alt text's
-/// for an image), else its bottom margin edge, which an inline-block whose
-/// `overflow` is not `visible` always uses (CSS 2.1 §10.8.1).
+/// for an image), else its bottom margin edge, which an inline-block that
+/// scrolls always uses (CSS 2.1 §10.8.1). `overflow: clip` does not scroll,
+/// so it keeps the last line, as in Chrome: an `<img>` is `clip`, and its
+/// alt text is its content (`inline-images-alt-inline-block-baseline`).
 pub fn atomic_extent(style: &ComputedStyle, laid: &Laid) -> Extent {
     let height = clamp_px(laid.margin.top + laid.size.height + laid.margin.bottom);
-    let clips = style.overflow_x != Overflow::Visible || style.overflow_y != Overflow::Visible;
+    let scrolls = |overflow| !matches!(overflow, Overflow::Visible | Overflow::Clip);
+    let scroller = scrolls(style.overflow_x) || scrolls(style.overflow_y);
     let baseline = match (style.display, laid.baselines) {
         (Display::InlineTable, Some(baselines)) => Some(baselines.first),
-        (Display::InlineBlock, _) if clips => None,
+        (Display::InlineBlock, _) if scroller => None,
         (Display::InlineBlock, Some(baselines)) => Some(baselines.last),
         (_, Some(baselines)) => Some(baselines.first),
         (_, None) => None,
