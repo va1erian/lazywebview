@@ -11,6 +11,7 @@
 //! empty text fragment there.
 
 use super::Prepared;
+use super::ellipsis::{self, Cut};
 use super::items::{Face, Item};
 use super::line_box::{Vertical, atomic_extent};
 use super::wrap::{Kind, Placed};
@@ -43,6 +44,8 @@ pub struct Placement {
     pub forced: bool,
     /// Leave the inline boxes out (past the container's fragment budget).
     pub flat: bool,
+    /// The line overflows a box with `text-overflow: ellipsis`.
+    pub cut: Option<Cut>,
 }
 
 /// An inline box open while emitting.
@@ -68,6 +71,7 @@ pub fn line(
     let mut frames: Vec<Frame> = Vec::new();
     let mut run: Option<Run> = None;
     let mut x = placement.start;
+    let mut cut = placement.cut;
     for (index, piece) in placed.iter().enumerate() {
         let Some(item) = parts.prepared.items.items.get(piece.item as usize) else {
             continue;
@@ -85,7 +89,15 @@ pub fn line(
                     known.width = clamp_px(known.width + width);
                 }
                 _ => {
-                    flush(cx, parts, run.take(), placement.justify, parent, kids);
+                    flush(
+                        cx,
+                        parts,
+                        run.take(),
+                        placement.justify,
+                        &mut cut,
+                        parent,
+                        kids,
+                    );
                     run = Some(Run {
                         item: piece.item,
                         text: text.clone(),
@@ -101,7 +113,15 @@ pub fn line(
             x = clamp_px(x + width);
             continue;
         }
-        flush(cx, parts, run.take(), placement.justify, parent, kids);
+        flush(
+            cx,
+            parts,
+            run.take(),
+            placement.justify,
+            &mut cut,
+            parent,
+            kids,
+        );
         match &piece.kind {
             Kind::Open { .. } | Kind::Close { .. } if placement.flat => {
                 x = clamp_px(x + piece.width);
@@ -175,7 +195,15 @@ pub fn line(
         }
     }
     let parent = frames.last().map_or(Point::default(), |f| f.origin);
-    flush(cx, parts, run.take(), placement.justify, parent, kids);
+    flush(
+        cx,
+        parts,
+        run.take(),
+        placement.justify,
+        &mut cut,
+        parent,
+        kids,
+    );
     let kind = FragmentKind::Line {
         baseline: vertical.baseline,
         forced_break: placement.forced,
@@ -218,6 +246,7 @@ fn flush(
     parts: &Parts<'_>,
     run: Option<Run>,
     justify: f32,
+    cut: &mut Option<Cut>,
     parent: Point,
     kids: &mut Vec<Child>,
 ) {
@@ -231,6 +260,18 @@ fn flush(
     if string.is_empty() {
         return;
     }
+    if let Some(cut) = cut {
+        let run = ellipsis::Run {
+            item,
+            text: string,
+            at: run.at,
+            width: run.width,
+            justify,
+        };
+        if cut.run(cx, parts, &run, parent, kids) {
+            return;
+        }
+    }
     let fragment = text_fragment(cx, item, string, run.width, justify);
     kids.push(child(run.at, parent, fragment));
 }
@@ -240,7 +281,7 @@ pub fn is_separator(c: char) -> bool {
     matches!(c, ' ' | '\u{a0}')
 }
 
-fn child(at: Point, parent: Point, fragment: FragmentId) -> Child {
+pub(super) fn child(at: Point, parent: Point, fragment: FragmentId) -> Child {
     Child {
         offset: Point {
             x: clamp_px(at.x - parent.x),
@@ -306,7 +347,7 @@ fn inline_box(
     fragment
 }
 
-fn text_fragment(
+pub(super) fn text_fragment(
     cx: &mut LayoutContext<'_>,
     item: &Item,
     text: &str,

@@ -56,9 +56,10 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 - `position: relative` is applied when the fragment tree is read (paint and
   dump), not in layout: nothing reads the shifted box from the fragments
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.
-- `text-overflow: ellipsis` is in the computed style and not laid out:
-  inline must clip the line and emit the visible part and the ellipsis as
-  Chrome's text rectangles. `inline-long-url-word-break` (text 0.89).
+- `text-overflow: ellipsis` is laid out left to right only: an rtl line is
+  clipped without an ellipsis. Text past the ellipsis is kept as empty text
+  fragments, so a host's copy of a cut line loses the hidden part. No
+  fixture.
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
 - An empty inline beside a float whose padding or margin is a percentage:
   the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
@@ -71,13 +72,6 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   `style/hints.rs` maps `center` to `middle` (`align=middle` is already
   right). Mapping it to `WebkitBaselineMiddle` makes `css-img-align-values`
   (style 0.947, text 0.875) and m06 (layout 0.985, text 0.973) 1.000.
-- `text-overflow: ellipsis` is not computed: Chrome reports the visible part
-  of a truncated line as a second text rectangle (the characters that fit
-  before the ellipsis), and draws the ellipsis. Needs the property (`css/`,
-  `style/`), the truncated width from inline layout, and the rectangle in
-  `dump/text_rects.rs`; or the rectangle merge of TRIAGE.md on the harness
-  side. `inline-text-overflow-ellipsis` (text 0.5),
-  `inline-long-url-word-break`; m10's only miss (text 0.944).
 - `font: caption` and the other system fonts, and the system colours
   (`Canvas`, `CanvasText`, `LinkText`...), are not resolved against a dark
   `color-scheme`: they keep their light values. No fixture.
@@ -103,11 +97,10 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
 ## Harness
 
 - Chrome's text rectangles are per fragment, not per line, and `probe.js` keeps
-  them as they are: a preserved tab or newline, each bidi run and the visible
-  part of a `text-overflow: ellipsis` line are extra rectangles that the engine
-  (which merges per line, as DUMP.md says) never produces.
-  `inline-white-space-modes`, the `pre` text of `inline-wrapping`,
-  `inline-long-url-word-break` (text 0.89), `parse-entities-bidi`. Fixing it
+  them as they are: a preserved tab or newline and each bidi run are extra
+  rectangles that the engine (which merges per line, as DUMP.md says) never
+  produces. `inline-white-space-modes`, the `pre` text of `inline-wrapping`,
+  `parse-entities-bidi`. Fixing it
   changes recorded references, so it needs a decision (TRIAGE.md).
 - Fixed mode cannot match Chrome where Chrome shapes: emoji come from the
   system emoji font whatever the font-family, so lines with emoji differ

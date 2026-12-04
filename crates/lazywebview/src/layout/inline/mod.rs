@@ -25,6 +25,7 @@
 
 mod bidi;
 pub mod breaks;
+mod ellipsis;
 mod emit;
 mod intrinsic;
 mod items;
@@ -36,6 +37,7 @@ mod resolve;
 mod tests;
 mod wrap;
 
+use self::ellipsis::Ellipsis;
 use self::items::{Items, face_of, line_height};
 use self::line_box::Vertical;
 use self::pieces::{Measure, Piece, PieceKind};
@@ -205,6 +207,7 @@ fn lay_out(
     let mut vertical = Vertical::default();
     let mut kids = Vec::new();
     let rtl = style.inherited.direction == Direction::Rtl;
+    let ellipsis = Ellipsis::of(cx, style, root_face).filter(|_| !rtl);
     let mut reorder = bidi::Reorder::default();
     let bidi_parts = bidi::Parts {
         items: &prepared.items,
@@ -263,6 +266,8 @@ fn lay_out(
             reorder.line(&bidi_parts, &mut placed);
         }
         vertical.compute(&vertical_parts, &placed, empty);
+        let ellipsis_top = clamp_px(vertical.baseline - root_face.ascent);
+        placement.cut = ellipsis.and_then(|e| e.cut(line.width, width, ellipsis_top));
         spent = spent.saturating_add(placed.len());
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
@@ -354,6 +359,7 @@ fn align(
         justify: 0.0,
         forced: line.forced,
         flat: false,
+        cut: None,
     };
     // Content that overflows starts at the start edge (CSS Text 3 §7.1).
     if free <= 0.0 {
