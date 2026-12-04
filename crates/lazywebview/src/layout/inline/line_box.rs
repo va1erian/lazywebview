@@ -298,6 +298,7 @@ fn raise(align: VerticalAlign, extent: Extent, parent: &Face, parent_style: &Com
         VerticalAlign::Middle => {
             layout_unit_round(parent.x_height / 2.0) - (extent.ascent - extent.descent) / 2.0
         }
+        VerticalAlign::WebkitBaselineMiddle => -(extent.ascent - extent.descent) / 2.0,
         VerticalAlign::Px(px) => px,
     })
 }

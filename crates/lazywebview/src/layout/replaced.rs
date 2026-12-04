@@ -9,23 +9,23 @@
 //! `src`) is drawn the way Chrome draws a broken image
 //! (`inline-images-unloaded`):
 //!
-//! - With alt text, it is the text after a 16 px icon, one line high. An
-//!   inline one ignores its `width` and `height` (Chrome lays the text out
-//!   as an inline box); a block-level one is sized like a block. The box is
-//!   atomic here, so long alt text does not wrap.
+//! - With alt text, it is the alt text beside a 16 px icon, wrapping
+//!   under it (`alt.rs`). An inline one ignores its `width` and `height`
+//!   and shrinks to fit; a block-level one is sized like a block.
 //! - Without, it is the box its `width` and `height` give, 16 px (the
 //!   icon) on a side that has none; `alt=""` makes such a side 0.
 //! - In quirks mode, one with alt text whose `width` and `height` are both
 //!   set is that box too (Chrome keeps the size the page asked for); the
 //!   alt text is not drawn in it.
 //!
-//! Inline layout (C2) needs nothing special for any of these: it lays the
-//! box out through [`LayoutContext::layout`] as an atomic inline and aligns
-//! it by [`Laid::baselines`], which only the alt-text box has.
+//! Inline layout lays the box out through [`LayoutContext::layout`] as an
+//! atomic inline and aligns it by [`Laid::baselines`], which only the
+//! alt-text box has.
 //!
 //! `object-fit` does not change the box; [`size::object_fit`] gives the
 //! rectangle the image is painted in.
 
+mod alt;
 pub mod size;
 
 #[cfg(test)]
@@ -34,14 +34,13 @@ mod tests;
 use self::size::{Constraints, Natural, used_size};
 use super::block::sizing;
 use super::context::{Baselines, IntrinsicWidths, Laid, LayoutContext, Sizing, Space};
-use super::fragment::{BoxEdges, Child, FragmentKind};
+use super::fragment::{BoxEdges, FragmentKind};
 use super::tree::BoxId;
 use crate::dom::{NodeId, QuirksMode, known};
 use crate::geom::{Edges, Point, Size};
-use crate::host::{FontId, FontRequest};
 use crate::limits::{MAX_COORDINATE, clamp_px};
 use crate::style::computed::LengthAuto;
-use crate::style::{ComputedStyle, Float, FontStyle, StyleId};
+use crate::style::{ComputedStyle, Float, StyleId};
 
 /// The broken-image icon Chrome shows, in CSS px.
 const ICON: f32 = 16.0;
@@ -57,20 +56,34 @@ pub fn intrinsic_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidth
     if cx.document.attribute(node, known::SRC).is_some() {
         cx.fragments.note_image_dependency(node);
     }
-    let width = match source(cx, id, node, style) {
-        Source::Alt(text) => alt_line(cx, style, text).size().width,
+    let content = match source(cx, id, node, style) {
+        Source::Alt(_) => alt::widths(cx, id),
         Source::Natural(natural) => {
             let mut constraints = Constraints::of(style, 0.0, None, pb);
             constraints.width = None;
             constraints.min_width = 0.0;
             constraints.max_width = MAX_COORDINATE;
-            used_size(natural, &constraints).width
+            let width = used_size(natural, &constraints).width;
+            IntrinsicWidths {
+                min: width,
+                max: width,
+            }
         }
     };
-    let width = clamp_px(width + pb.0);
     IntrinsicWidths {
-        min: width,
-        max: width,
+        min: clamp_px(content.min + pb.0),
+        max: clamp_px(content.max + pb.0),
+    }
+}
+
+/// The alt text of image `id` when that is what it shows: the content
+/// inline layout lays out for it.
+pub fn alt_text<'d>(cx: &mut LayoutContext<'d>, id: BoxId) -> Option<&'d str> {
+    let (node, style) = parts(cx, id)?;
+    let style = cx.styles.get(style);
+    match source(cx, id, node, style) {
+        Source::Alt(text) => Some(text),
+        Source::Natural(_) => None,
     }
 }
 
@@ -89,12 +102,11 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         source(cx, id, n, style)
     });
     let (content, alt) = match source {
-        Source::Alt(text) => {
-            let line = alt_line(cx, style, text);
-            (
-                alt_box(cx, id, style, space, line, pb.1),
-                Some((text, line)),
-            )
+        Source::Alt(_) => {
+            let width = alt_width(cx, id, style, space, pb.0);
+            let laid = alt::layout(cx, id, width);
+            let height = alt_height(style, space, pb.1, laid.height);
+            (Size { width, height }, Some(laid))
         }
         Source::Natural(natural) => (used_size(natural, &constraints), None),
     };
@@ -122,20 +134,25 @@ pub fn layout(cx: &mut LayoutContext<'_>, id: BoxId, space: Space) -> Laid {
         x: clamp_px(edges.border.left + edges.padding.left),
         y: clamp_px(edges.border.top + edges.padding.top),
     };
-    let text = alt.map(|(text, line)| alt_fragment(cx, style_id, text, line, origin));
-    let kids = text.as_ref().map(|(child, _)| *child);
+    let (mut kids, baselines) = alt.map_or((Vec::new(), None), |laid| (laid.kids, laid.baselines));
+    for kid in &mut kids {
+        kid.offset.x = clamp_px(kid.offset.x + origin.x);
+        kid.offset.y = clamp_px(kid.offset.y + origin.y);
+    }
+    let baselines = baselines.map(|b| Baselines {
+        first: clamp_px(b.first + origin.y),
+        last: clamp_px(b.last + origin.y),
+    });
     let kind = FragmentKind::Box {
         layout_box: id,
         edges,
     };
-    let fragment = cx
-        .fragments
-        .push(kind, node, style_id, size, kids.as_slice());
+    let fragment = cx.fragments.push(kind, node, style_id, size, &kids);
     Laid {
         fragment,
         size,
         margin: edges.margin,
-        baselines: text.map(|(_, baselines)| baselines),
+        baselines,
     }
 }
 
@@ -226,111 +243,43 @@ fn extras(style: &ComputedStyle, base: f32) -> (f32, f32) {
     )
 }
 
-/// The icon and the alt text on one line.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct AltLine {
-    font: FontId,
-    font_size: f32,
-    ascent: f32,
-    /// Ascent plus descent: the text fragment's height.
-    glyphs: f32,
-    /// The line height.
-    line: f32,
-    /// The text's advance.
-    width: f32,
-}
-
-impl AltLine {
-    fn size(&self) -> Size {
-        Size {
-            width: clamp_px(ICON + self.width),
-            height: self.line.max(ICON),
-        }
-    }
-}
-
-fn alt_line(cx: &mut LayoutContext<'_>, style: &ComputedStyle, text: &str) -> AltLine {
-    let request = FontRequest {
-        families: cx.styles.family(style.inherited.font_family),
-        weight: style.inherited.font_weight,
-        italic: style.inherited.font_style != FontStyle::Normal,
-    };
-    let font_size = style.inherited.font_size;
-    let font = cx.host.font(&request);
-    let metrics = cx.host.font_metrics(font, font_size);
-    let ascent = clamp_px(metrics.ascent).max(0.0);
-    let glyphs = clamp_px(ascent + clamp_px(metrics.descent).max(0.0));
-    let normal = clamp_px(glyphs + clamp_px(metrics.line_gap).max(0.0));
-    AltLine {
-        font,
-        font_size,
-        ascent,
-        glyphs,
-        line: style.line_height_px(normal).max(0.0),
-        width: clamp_px(cx.host.text_width(font, font_size, text)).max(0.0),
-    }
-}
-
-/// The content box of an image shown as its alt text: the line, or for a
-/// block-level image a block's width and height around it.
-fn alt_box(
+/// The content width of an image shown as its alt text: a block-level
+/// one's as a block's; an inline one shrinks to fit its content in the
+/// available width.
+fn alt_width(
     cx: &mut LayoutContext<'_>,
     id: BoxId,
     style: &ComputedStyle,
     space: Space,
-    line: AltLine,
-    vertical_extras: f32,
-) -> Size {
-    let block_level = style.float == Float::None && !style.display.is_inline_level();
-    if !block_level {
-        return line.size();
+    horizontal_extras: f32,
+) -> f32 {
+    if is_block_level(style) {
+        // Sized like a block whatever space it is laid out in: block layout
+        // asks images to fit their content, which suits a loaded one.
+        let block = Space {
+            sizing: Sizing::Stretch,
+            ..space
+        };
+        return sizing::frame(cx, id, block).content_width();
     }
-    let frame = sizing::frame(cx, id, space);
-    let height = sizing::used_height(
-        style,
-        space.containing_height,
-        vertical_extras,
-        line.size().height,
-    );
-    Size {
-        width: frame.content_width(),
-        height: clamp_px(height - vertical_extras).max(0.0),
-    }
+    let base = space.containing_width;
+    let margins = sizing::length_or_zero(style.margin.left, base)
+        + sizing::length_or_zero(style.margin.right, base);
+    let available = clamp_px(space.available_width - margins - horizontal_extras);
+    let content = alt::widths(cx, id);
+    available.max(content.min).min(content.max).max(0.0)
 }
 
-/// The alt text's fragment, after the icon on a line at the content box's
-/// top-left `origin`, and the line's baseline.
-fn alt_fragment(
-    cx: &mut LayoutContext<'_>,
-    style: StyleId,
-    text: &str,
-    line: AltLine,
-    origin: Point,
-) -> (Child, Baselines) {
-    let top = clamp_px((line.line - line.glyphs) / 2.0);
-    let kind = FragmentKind::Text {
-        text: cx.fragments.push_text(text),
-        font: line.font,
-        font_size: line.font_size,
-        baseline: line.ascent,
-        justify: 0.0,
-    };
-    let size = Size {
-        width: line.width,
-        height: line.glyphs,
-    };
-    let fragment = cx.fragments.push(kind, None, style, size, &[]);
-    let child = Child {
-        offset: Point {
-            x: clamp_px(origin.x + ICON),
-            y: clamp_px(origin.y + top),
-        },
-        fragment,
-    };
-    let baseline = clamp_px(origin.y + top + line.ascent);
-    let baselines = Baselines {
-        first: baseline,
-        last: baseline,
-    };
-    (child, baselines)
+/// The content height of an image shown as its alt text whose content is
+/// `content` high: a block-level one's `height` applies.
+fn alt_height(style: &ComputedStyle, space: Space, vertical_extras: f32, content: f32) -> f32 {
+    if !is_block_level(style) {
+        return content;
+    }
+    let height = sizing::used_height(style, space.containing_height, vertical_extras, content);
+    clamp_px(height - vertical_extras).max(0.0)
+}
+
+fn is_block_level(style: &ComputedStyle) -> bool {
+    style.float == Float::None && !style.display.is_inline_level()
 }

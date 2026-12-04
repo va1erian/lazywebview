@@ -122,6 +122,7 @@ fn vertical_align(value: VerticalAlign) -> Value {
         VerticalAlign::Middle => "middle",
         VerticalAlign::Top => "top",
         VerticalAlign::Bottom => "bottom",
+        VerticalAlign::WebkitBaselineMiddle => "-webkit-baseline-middle",
         VerticalAlign::Px(px) => return Value::Px(px),
     };
     Value::Keyword(word.to_owned())

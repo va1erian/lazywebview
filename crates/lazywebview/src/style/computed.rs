@@ -79,6 +79,8 @@ pub enum VerticalAlign {
     Middle,
     Top,
     Bottom,
+    /// `-webkit-baseline-middle`: the box's middle on the parent's baseline.
+    WebkitBaselineMiddle,
     Px(f32),
 }
 

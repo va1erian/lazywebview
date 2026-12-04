@@ -307,6 +307,8 @@ keywords! {
     Circle = "circle",
     Square = "square",
     Decimal = "decimal",
+    DecimalLeadingZero = "decimal-leading-zero",
+    LowerGreek = "lower-greek",
     LowerAlpha = "lower-alpha",
     UpperAlpha = "upper-alpha",
     LowerRoman = "lower-roman",

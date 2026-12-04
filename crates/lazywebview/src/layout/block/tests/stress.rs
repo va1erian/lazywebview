@@ -1,5 +1,6 @@
 //! Stress: many siblings in linear time, nesting past `MAX_BOX_DEPTH`,
-//! and sizes from a hostile page. Deep cases run on a thread with
+//! sizes from a hostile page, many held floats, lines moving down past
+//! many floats, and a long alt text. Deep cases run on a thread with
 //! `RENDER_STACK_BYTES` of stack, as a host runs `render`.
 
 use crate::dom::known;
@@ -108,4 +109,80 @@ fn hostile_sizes_stay_finite() {
             assert!(size.height.is_finite() && size.height >= 0.0);
         }
     });
+}
+
+/// Every fragment is linked once: none laid out twice, and every held
+/// float placed.
+fn assert_linked_once(laid: &crate::layout::block::fixture::Layout) {
+    let walked = laid
+        .fragments
+        .walk()
+        .filter(|v| matches!(v, Visit::Enter(..)))
+        .count();
+    assert_eq!(walked, laid.fragments.len());
+}
+
+#[test]
+fn floats_held_in_open_tops_are_each_placed_once() {
+    on_render_stack(|| {
+        const FLOATS: usize = 10_000;
+        let mut page = Page::new();
+        let open = page.element(page.body, known::DIV, |s| s.margin.top = px(5.0));
+        for _ in 0..FLOATS {
+            page.element(open, known::DIV, |s| {
+                s.float = Float::Left;
+                s.width = px(10.0);
+                s.height = px(1.0);
+            });
+        }
+        let mut parent = open;
+        for _ in 0..MAX_BOX_DEPTH {
+            parent = page.element(parent, known::DIV, |s| s.margin.top = px(1.0));
+            page.element(parent, known::DIV, |s| {
+                s.float = Float::Right;
+                s.width = px(10.0);
+                s.height = px(1.0);
+            });
+        }
+        page.text(parent, "line");
+        let laid = page.lay_out(800.0);
+        assert_linked_once(&laid);
+        assert!(
+            laid.rect(open)
+                .is_some_and(|r| r.iter().all(|v| v.is_finite()))
+        );
+    });
+}
+
+#[test]
+fn lines_moving_down_past_many_floats_stay_linear() {
+    // Each line searches the float bands from its own top: searching from
+    // the first band would make this hundreds of millions of steps.
+    const FLOATS: usize = 20_000;
+    let mut page = Page::new();
+    let p = page.element(page.body, known::P, |s| s.width = px(300.0));
+    for _ in 0..FLOATS {
+        page.element(p, known::SPAN, |s| {
+            s.float = Float::Left;
+            s.width = px(250.0);
+            s.height = px(1.0);
+        });
+        page.text(p, "wordword ");
+    }
+    let laid = page.lay_out(800.0);
+    assert_linked_once(&laid);
+    let height = laid.rect(p).map_or(0.0, |r| r[3]);
+    assert!(height.is_finite() && height >= FLOATS as f32);
+}
+
+#[test]
+fn a_long_alt_text_wraps_in_linear_time() {
+    let alt = "alt ".repeat(100_000);
+    let mut page = Page::new();
+    let p = page.element(page.body, known::P, |s| s.width = px(300.0));
+    let image = page.element_with(p, known::IMG, &[(known::ALT, &alt)], |_| {});
+    let laid = page.lay_out(800.0);
+    assert_linked_once(&laid);
+    let height = laid.rect(image).map_or(0.0, |r| r[3]);
+    assert!(height.is_finite() && height > 100_000.0, "{height}");
 }

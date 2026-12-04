@@ -18,6 +18,7 @@ use super::pieces::{Measure, PieceKind, Spacing};
 use crate::dom::QuirksMode;
 use crate::layout::block::sizing;
 use crate::layout::context::{IntrinsicWidths, LayoutContext};
+use crate::layout::list::marker;
 use crate::layout::tree::{BoxId, BoxKind};
 use crate::limits::clamp_px;
 use crate::style::computed::LengthAuto;
@@ -116,7 +117,7 @@ pub fn widths(
                 sums.add(edge, edge);
             }
             PieceKind::Atomic { break_after } => {
-                let contribution = sizing::contribution(cx, item.layout_box);
+                let contribution = contribution(cx, item.layout_box);
                 sums.add(contribution.max, contribution.min);
                 sums.trailing = 0.0;
                 if *break_after && !(sticky && touches_image(cx, prepared, index)) {
@@ -136,6 +137,23 @@ pub fn widths(
         min: sums.min,
         max: sums.max.max(sums.min),
     }
+}
+
+/// What an atomic inline adds: its contribution, or an inside marker's
+/// room.
+fn contribution(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidths {
+    if cx
+        .boxes
+        .get(id)
+        .is_some_and(|b| matches!(b.kind, BoxKind::Marker(_)))
+    {
+        let advance = marker::advance(cx, id);
+        return IntrinsicWidths {
+            min: advance,
+            max: advance,
+        };
+    }
+    sizing::contribution(cx, id)
 }
 
 /// The widest character of `text`, each measured on its own.

@@ -16,7 +16,7 @@
 //! so the symbol's glyph is drawn instead, centred on where the bullet is.
 
 use crate::geom::Size;
-use crate::host::FontRequest;
+use crate::host::{FontId, FontRequest};
 use crate::layout::context::LayoutContext;
 use crate::layout::fragment::{Child, FragmentId, FragmentKind};
 use crate::layout::tree::{BoxId, BoxKind};
@@ -32,6 +32,8 @@ pub struct LaidMarker {
     /// is negative), for an inside one the start of the room it takes on
     /// its line.
     pub x: f32,
+    /// The fragment's width.
+    pub width: f32,
     /// The room an inside marker takes on its line, its margins included;
     /// 0 for an outside one.
     pub advance: f32,
@@ -43,16 +45,60 @@ pub struct LaidMarker {
     pub height: f32,
 }
 
+/// A marker measured: everything but its fragment.
+struct Measured<'t> {
+    drawn: &'t str,
+    font: FontId,
+    font_size: f32,
+    width: f32,
+    x: f32,
+    advance: f32,
+    ascent: f32,
+    height: f32,
+}
+
 /// Lays out `marker`, a [`BoxKind::Marker`] box; `None` for any other box
 /// or a marker without text.
 pub fn layout(cx: &mut LayoutContext<'_>, marker: BoxId) -> Option<LaidMarker> {
-    let layout_box = cx.boxes.get(marker)?;
+    let measured = measure(cx, marker)?;
+    let style = cx.boxes.get(marker)?.style;
+    let range = cx.fragments.push_text(measured.drawn);
+    let kind = FragmentKind::Text {
+        text: range,
+        font: measured.font,
+        font_size: measured.font_size,
+        baseline: measured.ascent,
+        justify: 0.0,
+    };
+    let size = Size {
+        width: measured.width,
+        height: measured.height,
+    };
+    let fragment = cx.fragments.push(kind, None, style, size, &[]);
+    Some(LaidMarker {
+        fragment,
+        x: measured.x,
+        width: measured.width,
+        advance: measured.advance,
+        baseline: measured.ascent,
+        height: measured.height,
+    })
+}
+
+/// The room an inside `marker` takes on its line, without laying it out:
+/// what intrinsic sizing counts for it.
+pub fn advance(cx: &mut LayoutContext<'_>, marker: BoxId) -> f32 {
+    measure(cx, marker).map_or(0.0, |measured| measured.advance)
+}
+
+fn measure<'t>(cx: &mut LayoutContext<'t>, marker: BoxId) -> Option<Measured<'t>> {
+    let boxes = cx.boxes;
+    let layout_box = boxes.get(marker)?;
     let BoxKind::Marker(text) = layout_box.kind else {
         return None;
     };
-    let style_id = layout_box.style;
-    let style = cx.styles.get(style_id);
-    let text = cx.boxes.marker_text(text);
+    let style = cx.styles.get(layout_box.style);
+    let text = boxes.marker_text(text);
     let symbol = super::is_symbol(style.inherited.list_style_type);
     // A symbol's trailing space is the marker's margin, not something drawn.
     let drawn = if symbol { text.trim_end() } else { text };
@@ -67,8 +113,10 @@ pub fn layout(cx: &mut LayoutContext<'_>, marker: BoxId) -> Option<LaidMarker> {
     let font_size = clamp_px(style.inherited.font_size).max(0.0);
     let font = cx.host.font(&request);
     let metrics = cx.host.font_metrics(font, font_size);
-    let ascent = clamp_px(metrics.ascent).max(0.0);
-    let height = clamp_px(ascent + clamp_px(metrics.descent).max(0.0));
+    // Whole pixels, as inline layout's faces (and Blink's font metrics) are.
+    let whole = |value: f32| clamp_px(value).max(0.0).round();
+    let ascent = whole(metrics.ascent);
+    let height = clamp_px(ascent + whole(metrics.descent));
     let width = clamp_px(cx.host.text_width(font, font_size, drawn)).max(0.0);
     let inside = style.inherited.list_style_position == ListStylePosition::Inside;
     let (x, advance) = match (symbol, inside) {
@@ -77,31 +125,22 @@ pub fn layout(cx: &mut LayoutContext<'_>, marker: BoxId) -> Option<LaidMarker> {
         (true, _) => {
             let geometry = Symbol::new(ascent, font_size);
             let x = clamp_px(geometry.bullet_centre(inside) - width / 2.0);
-            (
-                x,
-                if inside {
-                    geometry.inside_advance()
-                } else {
-                    0.0
-                },
-            )
+            let advance = if inside {
+                geometry.inside_advance()
+            } else {
+                0.0
+            };
+            (x, advance)
         }
     };
-    let range = cx.fragments.push_text(drawn);
-    let kind = FragmentKind::Text {
-        text: range,
+    Some(Measured {
+        drawn,
         font,
         font_size,
-        baseline: ascent,
-        justify: 0.0,
-    };
-    let size = Size { width, height };
-    let fragment = cx.fragments.push(kind, None, style_id, size, &[]);
-    Some(LaidMarker {
-        fragment,
+        width,
         x,
         advance,
-        baseline: ascent,
+        ascent,
         height,
     })
 }

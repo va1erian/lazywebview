@@ -167,7 +167,8 @@ fn unloaded_images_show_alt_text_or_the_icon() {
         ]
     );
     let baseline = laid.first().and_then(|(l, _)| l.baselines);
-    assert_eq!(baseline.map(|b| b.first), Some(12.8));
+    // LwFixed's 12.8 px ascent, rounded as inline layout rounds it.
+    assert_eq!(baseline.map(|b| b.first), Some(13.0));
     let depends: Vec<_> = laid.iter().map(|&(_, d)| d).collect();
     assert_eq!(depends, [true, true, false, true, true]);
 }
@@ -290,7 +291,7 @@ fn a_percentage_max_width_makes_an_image_compressible() {
 
 /// Intrinsic sizing agrees with layout: a border-box height is taken off
 /// its padding before the ratio gives the width, and an inline image shown
-/// as alt text contributes the text, not its `width`.
+/// as alt text contributes its content, not its `width`.
 #[test]
 fn intrinsic_sizes_match_the_laid_out_box() {
     let mut page = Page::new();
@@ -324,8 +325,10 @@ fn intrinsic_sizes_match_the_laid_out_box() {
             (laid.size.width, widths.min, widths.max),
             (180.0, 180.0, 180.0)
         );
+        // The text wraps under the icon: min-content is the widest word
+        // (`inline-images-alt-wrap`'s table cell).
         let logo = sizing::contribution(cx, box_of(cx.boxes, logo));
-        assert_eq!((logo.min, logo.max), (80.0, 80.0));
+        assert_eq!((logo.min, logo.max), (64.0, 80.0));
     });
 }
 

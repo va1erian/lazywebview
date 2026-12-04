@@ -41,6 +41,18 @@ fn display_none_subtrees_get_no_boxes() {
 }
 
 #[test]
+fn noscript_gets_no_box() {
+    let document = crate::html::parse("<p>a<noscript>b</noscript>c</p>");
+    let mut styles = cascade(&document, &MEDIA);
+    let tree = build(&document, &mut styles);
+    let texts = (0..tree.len())
+        .filter_map(|index| tree.get(BoxId(index as u32)))
+        .filter(|b| b.kind == BoxKind::Text)
+        .count();
+    assert_eq!(texts, 2, "only a and c get a box");
+}
+
+#[test]
 fn nesting_beyond_the_limit_gets_no_boxes() {
     let mut document = crate::html::parse("");
     let mut parent = document.html_child(known::BODY).unwrap_or(document.root());
@@ -95,6 +107,19 @@ fn inline_runs_among_blocks_get_anonymous_blocks() {
         .map(|(_, node, _)| node)
         .collect();
     assert_eq!(run, [Some(span), Some(float)], "the float joins the run");
+}
+
+/// A text node answers its parent's style, `float` included: the text of
+/// a float is still the float's inline content (`block-float`).
+#[test]
+fn the_text_of_a_float_is_its_inline_content() {
+    let mut page = Page::new();
+    let float = page.element(page.body, known::DIV, |s| s.float = Float::Left);
+    let text = page.text(float, "L");
+    let tree = tree_of(&page);
+    let float_box = crate::layout::block::fixture::box_of(&tree, float);
+    assert!(some(tree.get(float_box)).inline_content);
+    assert_eq!(kids(&tree, float_box), [(BoxKind::Text, Some(text), false)]);
 }
 
 #[test]

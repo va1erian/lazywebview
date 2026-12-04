@@ -119,8 +119,11 @@ fn level(tree: &BoxTree, styles: &Styles, child: BoxId) -> Level {
             Level::Inline
         }
         BoxKind::Marker(_) => Level::Marker,
+        // Before the float test: a text box has its parent's style, so the
+        // text of a float would otherwise float too.
+        BoxKind::Text => Level::Inline,
         _ if style.float != Float::None => Level::Float,
-        BoxKind::Text | BoxKind::Inline | BoxKind::LineBreak => Level::Inline,
+        BoxKind::Inline | BoxKind::LineBreak => Level::Inline,
         BoxKind::Block | BoxKind::Table | BoxKind::Replaced if style.display.is_inline_level() => {
             Level::Inline
         }
