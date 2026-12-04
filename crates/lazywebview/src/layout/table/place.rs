@@ -28,6 +28,9 @@ pub struct Placement<'a> {
     pub row_width: f32,
     /// The top of the grid inside the table's border and padding.
     pub grid_top: f32,
+    /// Right to left: the table's width, about which the column edges
+    /// (measured from the right) are mirrored.
+    pub mirror: Option<f32>,
 }
 
 /// From the top of a span's first row to the bottom of its last.
@@ -50,7 +53,11 @@ impl Placement<'_> {
             .and_then(|last| self.rights.get(last))
             .copied()
             .unwrap_or(left);
-        (left, (right - left).max(0.0))
+        let width = (right - left).max(0.0);
+        match self.mirror {
+            Some(table) => (table - left - width, width),
+            None => (left, width),
+        }
     }
 
     fn rows_top(&self) -> f32 {

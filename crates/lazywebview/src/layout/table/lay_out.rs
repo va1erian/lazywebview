@@ -13,7 +13,7 @@ use crate::layout::context::{Laid, LayoutContext, Sizing, Space};
 use crate::layout::fragment::{BoxEdges, Child};
 use crate::layout::tree::BoxId;
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
-use crate::style::{BoxSizing, CaptionSide, ComputedStyle};
+use crate::style::{BoxSizing, CaptionSide, ComputedStyle, Direction};
 
 pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Space) -> Laid {
     let style = table_style(cx, id);
@@ -26,7 +26,15 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     let extras = border.left + border.right + padding.left + padding.right;
     let horizontal = width::resolve(cx, id, space, table.widths(extras), extras);
     let width = horizontal.width;
-    let (lefts, rights) = column_edges(table, width, border.left + padding.left, extras);
+    let rtl = style.inherited.direction == Direction::Rtl;
+    // Columns run from the start side: edges are computed from it and
+    // mirrored when placed (`table-rtl-columns`).
+    let start = if rtl {
+        border.right + padding.right
+    } else {
+        border.left + padding.left
+    };
+    let (lefts, rights) = column_edges(table, width, start, extras);
     let mut kids = Vec::new();
     let grid_top = captions(cx, table, width, CaptionSide::Top, 0.0, &mut kids);
     let content_width = (width - extras).max(0.0);
@@ -109,6 +117,7 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
         row_left: border.left + padding.left + outer_spacing,
         row_width: (width - extras - 2.0 * outer_spacing).max(0.0),
         grid_top: grid_top + border.top + padding.top,
+        mirror: rtl.then_some(width),
     };
     let edges = BoxEdges {
         margin: horizontal.margin,
