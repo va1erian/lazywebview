@@ -76,7 +76,7 @@ const KAPPA: f32 = 0.552_284_75;
 ///
 /// win32ui's own per-corner path is not usable: it ends each arc where the
 /// radius says but sizes it with twice the radius, so a corner comes out
-/// flatter than asked (`docs/WIN32UI-NEEDS.md`, item 7).
+/// flatter than asked (`docs/WIN32UI-NEEDS.md`, item 11).
 fn outline(round: RoundedRect) -> Option<Path> {
     let mut path = PathBuilder::new().ok()?;
     add_figure(&mut path, round);

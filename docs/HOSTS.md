@@ -91,3 +91,12 @@ How each need of a mail view maps onto `lazywebview`'s public API. PLAN.md,
 - **Tests without the engine**: build lists by hand with
   `DisplayListBuilder`, which balances clips and builds the culling index
   just as paint's lists do.
+
+## What `win32ui-webview` does about panics
+
+Nothing: it has no `catch_unwind`. The shipped profile is `panic = "abort"`,
+so a guard around the render worker or the image fetcher would never run in
+the build that matters, and in a debug build it would hide a bug the engine's
+own rule forbids ("never panic on any input", PLAN.md, "Hostile input"). The
+protection is that rule, enforced by the seeded fuzz tests. An `ImageFetcher`
+is an embedder's closure and is held to the same rule.
