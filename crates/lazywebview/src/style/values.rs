@@ -173,6 +173,10 @@ pub fn computed_value(
             &mut inherited.border_collapse,
             keyword.and_then(convert::border_collapse),
         ),
+        P::CaptionSide => set(
+            &mut inherited.caption_side,
+            keyword.and_then(convert::caption_side),
+        ),
         P::BorderSpacing => {
             let spacing = match value {
                 Value::Pair([LengthOrAuto::Length(h), LengthOrAuto::Length(v)]) => {

@@ -13,7 +13,7 @@ use crate::layout::context::{Laid, LayoutContext, Sizing, Space};
 use crate::layout::fragment::{BoxEdges, Child};
 use crate::layout::tree::BoxId;
 use crate::style::computed::{LengthAuto, LengthPercentage, MaxSize};
-use crate::style::{BoxSizing, ComputedStyle};
+use crate::style::{BoxSizing, CaptionSide, ComputedStyle};
 
 pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Space) -> Laid {
     let style = table_style(cx, id);
@@ -28,7 +28,7 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     let width = horizontal.width;
     let (lefts, rights) = column_edges(table, width, border.left + padding.left, extras);
     let mut kids = Vec::new();
-    let grid_top = captions(cx, table, width, &mut kids);
+    let grid_top = captions(cx, table, width, CaptionSide::Top, 0.0, &mut kids);
     let content_width = (width - extras).max(0.0);
     let mut cells: Vec<LaidCell> = Vec::with_capacity(table.grid.cells.len());
     for (cell, &used) in table.grid.cells.iter().zip(&table.cell_borders) {
@@ -87,7 +87,15 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
     }
     let rows_height: f32 =
         rows.iter().map(|r| r.height).sum::<f32>() + spacing * (row_count + 1) as f32;
-    let height = grid_top + (rows_height + vertical).max(specified.unwrap_or(0.0));
+    let grid_bottom = grid_top + (rows_height + vertical).max(specified.unwrap_or(0.0));
+    let height = captions(
+        cx,
+        table,
+        width,
+        CaptionSide::Bottom,
+        grid_bottom,
+        &mut kids,
+    );
     let outer_spacing = if lefts.is_empty() {
         0.0
     } else {
@@ -170,17 +178,22 @@ fn span_width(lefts: &[f32], rights: &[f32], columns: std::ops::Range<usize>) ->
     (right - left).max(0.0)
 }
 
-/// Lays the captions out above the grid, as wide as the table (probed:
-/// the table's box includes them, its border is around the grid only).
-/// Returns where the grid starts.
+/// Lays the captions on `side` out one under another from `top`, as wide
+/// as the table (probed: the table's box includes them, its border is
+/// around the grid only). Returns where the last one ends.
 fn captions(
     cx: &mut LayoutContext<'_>,
     table: &Prepared,
     width: f32,
+    side: CaptionSide,
+    top: f32,
     kids: &mut Vec<Child>,
 ) -> f32 {
-    let mut y = 0.0;
+    let mut y = top;
     for &caption in &table.grid.captions {
+        if table_style(cx, caption).inherited.caption_side != side {
+            continue;
+        }
         let laid = cell::lay_out(
             cx,
             caption,
@@ -201,7 +214,7 @@ fn captions(
         });
         y += laid.size.height + laid.margin.bottom;
     }
-    y.max(0.0)
+    y.max(top)
 }
 
 /// The table's own height as a border-box height, if it has one: its

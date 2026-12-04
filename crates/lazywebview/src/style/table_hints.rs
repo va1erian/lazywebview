@@ -102,6 +102,14 @@ pub fn table<'d>(emit: &mut Emitter<'_, 'd>, names: &HintNames, table: &'d Eleme
     }
 }
 
+/// `<caption align=bottom>` is `caption-side: bottom`; `left` and `right`
+/// are not caption sides and do nothing.
+pub fn caption<'d>(emit: &mut Emitter<'_, 'd>, caption: &'d Element) {
+    if let Some(value) = caption.attribute(known::ALIGN) {
+        emit.css("caption-side", value);
+    }
+}
+
 /// What a `<td>` or `<th>` takes from its table: 1px borders when the
 /// table has a border, and `cellpadding`.
 pub fn cell(emit: &mut Emitter<'_, '_>, document: &Document, names: &HintNames, node: NodeId) {

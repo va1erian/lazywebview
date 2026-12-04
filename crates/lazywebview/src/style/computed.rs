@@ -147,6 +147,7 @@ pub struct Inherited {
     pub list_style_type: ListStyleType,
     pub list_style_position: ListStylePosition,
     pub border_collapse: BorderCollapse,
+    pub caption_side: CaptionSide,
     /// Horizontal and vertical `border-spacing`, px.
     pub border_spacing: [f32; 2],
 }
@@ -239,6 +240,7 @@ impl Inherited {
         list_style_type: ListStyleType::Disc,
         list_style_position: ListStylePosition::Outside,
         border_collapse: BorderCollapse::Separate,
+        caption_side: CaptionSide::Top,
         border_spacing: [0.0, 0.0],
     };
 }

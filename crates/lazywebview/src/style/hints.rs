@@ -71,6 +71,7 @@ pub fn collect<'d>(
     }
     match element.name {
         known::TABLE => table_hints::table(&mut emit, names, element),
+        known::CAPTION => table_hints::caption(&mut emit, element),
         known::TD | known::TH => table_hints::cell(&mut emit, document, names, node),
         _ => {}
     }

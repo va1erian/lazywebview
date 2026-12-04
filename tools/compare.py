@@ -5,6 +5,7 @@
     layout  the border box of every such element
     text    the line boxes of every text node
     pixel   the screenshot, when a backend has written one
+    ink     the same, counting only pixels that are not page background in either picture
 
 Each score is the fraction of the *reference's* nodes that match, so a
 subtree the parser got wrong counts against every layer and scores only go
@@ -18,6 +19,7 @@ from pathlib import Path
 from paths import OUT, SCOREBOARD, variant
 
 LAYERS = ("dom", "style", "layout", "text")
+PICTURE_LAYERS = ("pixel", "ink")
 # Fixed mode is exact arithmetic; real fonts differ by hinting and rounding.
 BOX_TOLERANCE = {"fixed": 0.5, "real": 2.0}
 STYLE_TOLERANCE = 0.05
@@ -162,22 +164,65 @@ def compare(ref, out, mode):
     return result
 
 
-def pixel_score(ref_png, out_png):
-    """The fraction of the reference's pixels the render gets right, or
-    `None` when there is no render."""
+def picture_scores(ref_png, out_png):
+    """`{"pixel": x, "ink": y}` for a render against Chrome's screenshot, or
+    `{}` when there is no render (or no numpy and Pillow).
+
+    `pixel` is the share of the reference's pixels within PIXEL_THRESHOLD per
+    channel. White page area matches by itself, so it saturates long before
+    the page is right. `ink` leaves that out: among the pixels that are not
+    the page background in either picture, the share that match."""
     if not Path(out_png).exists() or not Path(ref_png).exists():
-        return None
+        return {}
     try:
         import numpy
         from PIL import Image
     except ImportError:
-        return None
+        return {}
 
     want = numpy.asarray(Image.open(ref_png).convert("RGB"), dtype=numpy.int16)
     got = numpy.asarray(Image.open(out_png).convert("RGB"), dtype=numpy.int16)
+    return {"pixel": pixel_score(want, got), "ink": ink_score(want, got)}
+
+
+def pixel_score(want, got):
     height, width = min(want.shape[0], got.shape[0]), min(want.shape[1], got.shape[1])
-    same = (numpy.abs(want[:height, :width] - got[:height, :width]).max(axis=2) <= PIXEL_THRESHOLD).sum()
+    same = (abs(want[:height, :width] - got[:height, :width]).max(axis=2) <= PIXEL_THRESHOLD).sum()
     return round(float(same) / (max(want.shape[0], got.shape[0]) * max(want.shape[1], got.shape[1])), 4)
+
+
+def background(picture):
+    """The page background: the commonest colour, judged on a sparse sample."""
+    import numpy
+
+    sample = picture[::5, ::5].reshape(-1, 3).astype(numpy.int32)
+    packed = (sample[:, 0] << 16) | (sample[:, 1] << 8) | sample[:, 2]
+    colours, counts = numpy.unique(packed, return_counts=True)
+    best = int(colours[counts.argmax()])
+    return numpy.array([best >> 16, (best >> 8) & 255, best & 255], dtype=numpy.int16)
+
+
+def ink_score(want, got):
+    """The share of the pixels that are ink in either picture (not the
+    reference's background colour, beyond PIXEL_THRESHOLD) that match. Where
+    one picture is shorter or narrower the missing part counts as background,
+    so ink the other draws there is a miss."""
+    import numpy
+
+    height, width = max(want.shape[0], got.shape[0]), max(want.shape[1], got.shape[1])
+    paper = background(want)
+    canvases = []
+    for picture in (want, got):
+        canvas = numpy.empty((height, width, 3), dtype=numpy.int16)
+        canvas[:] = paper
+        canvas[: picture.shape[0], : picture.shape[1]] = picture
+        canvases.append(canvas)
+    inked = [abs(canvas - paper).max(axis=2) > PIXEL_THRESHOLD for canvas in canvases]
+    either = inked[0] | inked[1]
+    if not either.any():
+        return 1.0
+    same = (abs(canvases[0] - canvases[1]).max(axis=2) <= PIXEL_THRESHOLD) & either
+    return round(float(same.sum()) / float(either.sum()), 4)
 
 
 def score(fixture, width, mode):
@@ -189,9 +234,7 @@ def score(fixture, width, mode):
         return None
     result = compare(ref, load(OUT / f"{stem}.json"), mode)
     scores = result.scores()
-    pixels = pixel_score(ref_dir / f"{stem}.png", OUT / f"{stem}.png")
-    if pixels is not None:
-        scores["pixel"] = pixels
+    scores.update(picture_scores(ref_dir / f"{stem}.png", OUT / f"{stem}.png"))
     return scores, result
 
 
@@ -224,7 +267,7 @@ def scoreboard(fixtures, widths, modes, check, update):
     recorded one; `update` records the current ones."""
     recorded = load(SCOREBOARD) or {}
     current, regressions, skipped = {}, [], 0
-    print(f"{'variant':24} " + " ".join(f"{layer:>7}" for layer in (*LAYERS, "pixel")))
+    print(f"{'variant':24} " + " ".join(f"{layer:>7}" for layer in (*LAYERS, *PICTURE_LAYERS)))
     for fixture in fixtures:
         for width in widths:
             for mode in modes:
@@ -234,12 +277,12 @@ def scoreboard(fixtures, widths, modes, check, update):
                     continue
                 stem = variant(fixture[0], width, mode)
                 current[stem] = found[0]
-                cells = [f"{found[0][layer]:7.3f}" if layer in found[0] else "      -" for layer in (*LAYERS, "pixel")]
+                cells = [f"{found[0][layer]:7.3f}" if layer in found[0] else "      -" for layer in (*LAYERS, *PICTURE_LAYERS)]
                 print(f"{stem:24} " + " ".join(cells))
                 for layer, was in recorded.get(stem, {}).items():
                     # No picture (no desktop that draws, or no Pillow here)
                     # is not a worse picture.
-                    if layer == "pixel" and layer not in found[0]:
+                    if layer in PICTURE_LAYERS and layer not in found[0]:
                         continue
                     now = found[0].get(layer, 0.0)
                     if now < was - RATCHET_SLACK:
@@ -267,7 +310,7 @@ def listing(fixtures, widths, mode):
     """The recorded scores of each fixture in `mode`, its worst width per
     layer, the fixtures with the lowest score first: where to work next."""
     recorded = load(SCOREBOARD) or {}
-    layers = (*LAYERS, "pixel")
+    layers = (*LAYERS, *PICTURE_LAYERS)
     rows = []
     for name, _, ref_dir in fixtures:
         stems = [variant(name, width, mode) for width in widths]

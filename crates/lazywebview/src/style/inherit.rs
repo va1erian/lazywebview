@@ -51,6 +51,7 @@ pub fn copy(property: PropertyId, from: &ComputedStyle, to: &mut ComputedStyle) 
         P::BorderBottomLeftRadius => to.border_radius[3] = from.border_radius[3],
         P::BorderCollapse => target.border_collapse = source.border_collapse,
         P::BorderSpacing => target.border_spacing = source.border_spacing,
+        P::CaptionSide => target.caption_side = source.caption_side,
         P::TableLayout => to.table_layout = from.table_layout,
         P::VerticalAlign => to.vertical_align = from.vertical_align,
         P::Color => target.color = source.color,

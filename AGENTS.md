@@ -83,8 +83,8 @@ python -I -X utf8 tools/lw.py bench                        # render time per fix
 python -I -X utf8 tools/lw.py view m07 --y 800             # reference | ours | difference, as a PNG
 ```
 
-A fixture is scored in layers — `dom`, `style`, `layout`, `text`, `pixel` —
-each the fraction of Chrome's nodes we match ([docs/DUMP.md](docs/DUMP.md)).
+A fixture is scored in layers — `dom`, `style`, `layout`, `text`, and, in real
+mode, `pixel` and `ink` — each the fraction of Chrome's nodes (or pixels) we match ([docs/DUMP.md](docs/DUMP.md)).
 Read them left to right: a layer means nothing until the one before it is
 near 1. `diff` lists, per layer, the first misses **whose parent is right**:
 that is where a bug starts; the misses below it usually follow from it.
@@ -97,7 +97,8 @@ breakpoint most mobile mail styles use), in two text modes:
   Geometry is exact arithmetic on any OS. This is where correctness is
   proven; tolerance 0.5 px.
 - **real** — system fonts through the host (DirectWrite). Windows only,
-  tolerance 2 px, judged mostly by pixels. Empty until track W.
+  tolerance 2 px, judged mostly by pixels (`ink` first: `pixel` counts white
+  page area).
 
 Fixtures:
 
@@ -155,17 +156,34 @@ Run these **before every push**, not after the first red run:
 ```bash
 cargo fmt --all -- --check                        # `cargo fmt --all` fixes it
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                            # add `--features fuzz` once the seeded tests exist
+cargo clippy --workspace --all-targets --features fuzz -- -D warnings
+cargo test --workspace
+cargo test --workspace --features fuzz            # the seeded mutation tests
 python -I tools/check_file_length.py
-python -I -X utf8 tools/lw.py score --check
+python -I -X utf8 tools/lw.py score --check --modes fixed
 python -I -X utf8 tools/lw.py size
 python -I -X utf8 tools/lw.py bench
 ```
+
+Tests build at `opt-level = 1` (`[profile.test]`): the stress and fuzz tests
+lay out multi-megabyte pages, and debug assertions and overflow checks stay on.
+`LW_FUZZ_ITERS=N` makes the fuzz run longer.
+
+**Real mode opens windows.** `lwv --mode real` draws in a window on the
+desktop, so it needs an awake, unlocked Windows desktop, and it takes over
+that desktop while it runs. Agents use `--modes fixed` (as above) unless the
+task says to run real mode; the default on Windows is both, which is why the
+flag is spelled out. `lw.py ref` is safe: Chrome runs headless.
 
 All green, or the PR says exactly which one is not and why. If a check cannot
 run in your environment, say which instead of leaving it for CI to find. If
 you raised scores, run `score --update` and commit `scoreboard.json` in the
 same PR.
+
+**When your ticket is merged**, remove what it left behind: the worktree
+(`git worktree remove PATH`, from the main checkout) and its target directory
+(`cargo clean --target-dir $CARGO_TARGET_DIR`, then delete the empty folder).
+A full engine build is gigabytes; a dozen stale ones fill a disk.
 
 ## Pre-PR review (required)
 

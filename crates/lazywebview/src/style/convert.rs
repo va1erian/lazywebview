@@ -132,6 +132,14 @@ pub fn border_collapse(keyword: K) -> Option<BorderCollapse> {
     })
 }
 
+pub fn caption_side(keyword: K) -> Option<CaptionSide> {
+    Some(match keyword {
+        K::Top => CaptionSide::Top,
+        K::Bottom => CaptionSide::Bottom,
+        _ => return None,
+    })
+}
+
 pub fn table_layout(keyword: K) -> Option<TableLayout> {
     Some(match keyword {
         K::Auto => TableLayout::Auto,

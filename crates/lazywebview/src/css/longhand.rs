@@ -185,6 +185,7 @@ pub fn parse_longhand(
             LengthRules::NON_NEGATIVE.without_percent().quirky(quirks),
         ),
         P::BorderCollapse => keyword(input, &[K::Separate, K::Collapse]),
+        P::CaptionSide => keyword(input, &[K::Top, K::Bottom]),
         P::TableLayout => keyword(input, &[K::Auto, K::Fixed]),
         P::VerticalAlign => match try_keyword(input, VERTICAL_ALIGN) {
             Some(keyword) => Ok(Value::Keyword(keyword)),
