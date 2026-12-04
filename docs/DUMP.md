@@ -95,7 +95,7 @@ Each layer is `matching / reference nodes`:
   either picture`; a render that is shorter or narrower than the reference
   counts the missing part as background, so ink missing there is a miss. It is
   1.0 when neither picture has ink. Recorded in the scoreboard beside `pixel`
-  and ratcheted like it; read it first, `pixel` is only a sanity check.
+  and ratcheted like it (once a real-mode `score --update` has run); read it first, `pixel` is only a sanity check.
   `python -I -X utf8 tools/test_compare.py` tests both functions on synthetic
   pictures.
 

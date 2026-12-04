@@ -95,6 +95,8 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   Combining marks and default ignorables are matched from a table measured in
   Chrome; Indic marks that join their base keep an advance in Chrome and are
   not in it.
-- Real mode is scored only on Windows with an awake desktop; the recorded real
-  entries of `parse-entities-nonlatin` and `parse-entities-bidi` predate the
-  split of the Arabic text out of the former and want a `score --update` there.
+- Real mode is scored only on Windows with an awake desktop. `ink` has no
+  recorded entries yet, and `parse-entities-bidi` has none at all; the real
+  entries of `parse-entities-nonlatin` predate the split of its Arabic text, so
+  a real-mode `score --check` may report its `pixel` until someone runs
+  `score --update` (or lowers the entry by hand) on a drawing desktop.
