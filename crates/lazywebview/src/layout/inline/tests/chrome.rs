@@ -394,3 +394,39 @@ fn a_float_that_does_not_fit_goes_below_its_line_once() {
     laid.assert_box(img, [358.0, 24.0, 30.0, 30.0]);
     laid.assert_lines(right, &[[8.0, 24.0, 80.0, 16.0]]);
 }
+
+/// `inline-br-line-height-quirks`: a `<br>` after content in a child box
+/// adds no strut and is 0×0 on the baseline; alone it keeps its own.
+#[test]
+fn quirks_br_after_child_content_is_bare() {
+    let mut page = Page::new().quirks();
+    let div = page.element(page.body, known::DIV, |s| {
+        s.width = px(300.0);
+        s.inherited.font_size = 14.0;
+    });
+    let span = page.element(div, known::SPAN, |s| s.inherited.font_size = 11.0);
+    page.text(span, "aa");
+    let bare = page.element(div, known::BR, |_| {});
+    let alone = page.element(div, known::BR, |_| {});
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(bare, [30.0, 17.0, 0.0, 0.0]);
+    laid.assert_box(alone, [8.0, 19.0, 0.0, 14.0]);
+    laid.assert_box(div, [8.0, 8.0, 300.0, 25.0]);
+}
+
+/// `table-empty-cells`: an empty inline alone in its block is 0×0 at the
+/// line top, whatever its font, vertical padding or `vertical-align`.
+#[test]
+fn empty_inline_boxes_on_an_empty_line_are_bare() {
+    let mut page = Page::new().quirks();
+    let div = page.element(page.body, known::DIV, |_| {});
+    let big = page.element(div, known::SPAN, |s| s.inherited.font_size = 40.0);
+    let padded = page.element(page.body, known::DIV, |_| {});
+    let tall = page.element(padded, known::SPAN, |s| {
+        s.padding.top = crate::style::computed::LengthPercentage::px(10.0);
+        s.vertical_align = VerticalAlign::Px(20.0);
+    });
+    let laid = lay_out(&page, 800.0);
+    laid.assert_box(big, [8.0, 8.0, 0.0, 0.0]);
+    laid.assert_box(tall, [8.0, -12.0, 0.0, 0.0]);
+}

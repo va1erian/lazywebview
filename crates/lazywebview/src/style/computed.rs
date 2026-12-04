@@ -132,6 +132,7 @@ pub struct Inherited {
     pub font_weight: u16,
     pub font_style: FontStyle,
     pub line_height: LineHeight,
+    pub direction: Direction,
     pub text_align: TextAlign,
     pub text_indent: LengthPercentage,
     pub text_transform: TextTransform,
@@ -146,6 +147,7 @@ pub struct Inherited {
     pub list_style_type: ListStyleType,
     pub list_style_position: ListStylePosition,
     pub border_collapse: BorderCollapse,
+    pub caption_side: CaptionSide,
     /// Horizontal and vertical `border-spacing`, px.
     pub border_spacing: [f32; 2],
 }
@@ -225,6 +227,7 @@ impl Inherited {
         font_weight: 400,
         font_style: FontStyle::Normal,
         line_height: LineHeight::Normal,
+        direction: Direction::Ltr,
         text_align: TextAlign::Start,
         text_indent: LengthPercentage::ZERO,
         text_transform: TextTransform::None,
@@ -237,6 +240,7 @@ impl Inherited {
         list_style_type: ListStyleType::Disc,
         list_style_position: ListStylePosition::Outside,
         border_collapse: BorderCollapse::Separate,
+        caption_side: CaptionSide::Top,
         border_spacing: [0.0, 0.0],
     };
 }

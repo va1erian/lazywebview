@@ -121,6 +121,37 @@ impl FontStyle {
     }
 }
 
+/// `direction`: the inline base direction (no `unicode-bidi`: an inline
+/// box whose direction differs from its parent's is laid out as an
+/// isolate, as `dir` makes it in Chrome).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Direction {
+    #[default]
+    Ltr,
+    Rtl,
+}
+
+impl Direction {
+    /// The direction of a strong character (UAX #9 classes L, R and AL),
+    /// `None` for the rest. The right-to-left blocks are taken whole, but
+    /// for their digits: the few marks and Arabic number signs in them
+    /// count as strong too, which only matters when one starts a piece.
+    pub fn of_char(c: char) -> Option<Direction> {
+        match c {
+            '\u{200E}' => Some(Direction::Ltr),
+            '\u{200F}' | '\u{061C}' => Some(Direction::Rtl),
+            '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' => None,
+            '\u{0590}'..='\u{08FF}'
+            | '\u{FB1D}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFC}'
+            | '\u{10800}'..='\u{10FFF}'
+            | '\u{1E800}'..='\u{1EFFF}' => Some(Direction::Rtl),
+            _ if c.is_alphabetic() => Some(Direction::Ltr),
+            _ => None,
+        }
+    }
+}
+
 /// `text-align`, including the `-webkit-` values the HTML `align`
 /// attribute and `<center>` compute to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -224,6 +255,13 @@ pub enum BorderCollapse {
     #[default]
     Separate,
     Collapse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptionSide {
+    #[default]
+    Top,
+    Bottom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

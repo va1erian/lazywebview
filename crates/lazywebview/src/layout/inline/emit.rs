@@ -6,9 +6,7 @@
 //!
 //! An inline box's piece is as high as its face's glyphs plus its vertical
 //! padding and borders, whatever the line height, as Chrome's
-//! `getBoundingClientRect` reports it; on a line that holds nothing (an
-//! empty `<a></a>` alone) it is as high as its padding and borders only, at
-//! the line's top (`inline-box-around-block`); a `<br>` is a zero-width box of its
+//! `getBoundingClientRect` reports it; a `<br>` is a zero-width box of its
 //! face's height where the line's content ends; a preserved newline an
 //! empty text fragment there.
 
@@ -49,8 +47,6 @@ pub struct Placement {
 
 /// An inline box open while emitting.
 struct Frame {
-    /// The line holds nothing, so the box has no glyph height.
-    hollow: bool,
     item: u32,
     /// Its border box's top-left, from the line's.
     origin: Point,
@@ -69,7 +65,6 @@ pub fn line(
     kids: &mut Vec<Child>,
 ) -> FragmentId {
     let base = kids.len();
-    let hollow = holds_nothing(placed, parts.edges);
     let mut frames: Vec<Frame> = Vec::new();
     let mut run: Option<Run> = None;
     let mut x = placement.start;
@@ -114,17 +109,18 @@ pub fn line(
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
                 let margin = if *edge { edges.margin.left } else { 0.0 };
-                let top = if hollow {
-                    0.0
+                // On an empty line Chrome's 0×0 box sits at the line top,
+                // moved only by its `vertical-align`.
+                let top = if vertical.empty {
+                    baseline - vertical.baseline
                 } else {
-                    clamp_px(baseline - item.face.ascent - edges.padding.top - edges.border.top)
+                    baseline - item.face.ascent - edges.padding.top - edges.border.top
                 };
                 frames.push(Frame {
-                    hollow,
                     item: piece.item,
                     origin: Point {
                         x: clamp_px(x + margin),
-                        y: top,
+                        y: clamp_px(top),
                     },
                     kids: kids.len(),
                     edge: *edge,
@@ -141,7 +137,8 @@ pub fn line(
                 } else {
                     0.0
                 };
-                let fragment = inline_box(cx, parts, item, &frame, *edge, x - right, kids);
+                let end = (x - right, *edge);
+                let fragment = inline_box(cx, parts, item, &frame, end, vertical.empty, kids);
                 let outer = frames.last().map_or(Point::default(), |f| f.origin);
                 kids.push(child(frame.origin, outer, fragment));
             }
@@ -158,14 +155,16 @@ pub fn line(
                 x = clamp_px(x + piece.width);
             }
             Kind::Break | Kind::Newline => {
+                let bare = piece.kind == Kind::Break && vertical.without_metrics(index);
                 let fragment = if piece.kind == Kind::Break {
-                    break_box(cx, item)
+                    break_box(cx, item, bare)
                 } else {
                     text_fragment(cx, item, "", 0.0, 0.0)
                 };
+                let ascent = if bare { 0.0 } else { item.face.ascent };
                 let at = Point {
                     x,
-                    y: clamp_px(baseline - item.face.ascent),
+                    y: clamp_px(baseline - ascent),
                 };
                 kids.push(child(at, parent, fragment));
             }
@@ -233,24 +232,6 @@ fn flush(
     kids.push(child(run.at, parent, fragment));
 }
 
-/// Whether the line holds nothing that makes a line box: no text, atomic
-/// inline, break, or inline box with horizontal edges (CSS 2.1 §9.4.2).
-/// The same test as the line's height uses (`inline/mod.rs`).
-fn holds_nothing(placed: &[Placed], edges: &[BoxEdges]) -> bool {
-    placed.iter().all(|piece| match &piece.kind {
-        Kind::Text(text) => text.is_empty(),
-        Kind::Open { .. } | Kind::Close { .. } => {
-            let edges = edges.get(piece.item as usize).copied().unwrap_or_default();
-            piece.width == 0.0
-                && edges.border.left == 0.0
-                && edges.border.right == 0.0
-                && edges.padding.left == 0.0
-                && edges.padding.right == 0.0
-        }
-        Kind::Atomic | Kind::Break | Kind::Newline => false,
-    })
-}
-
 /// Word separators, which `word-spacing` and justification widen.
 pub fn is_separator(c: char) -> bool {
     matches!(c, ' ' | '\u{a0}')
@@ -277,8 +258,8 @@ fn inline_box(
     parts: &Parts<'_>,
     item: &Item,
     frame: &Frame,
-    end_edge: bool,
-    right: f32,
+    (right, end_edge): (f32, bool),
+    empty: bool,
     kids: &mut Vec<Child>,
 ) -> FragmentId {
     let mut edges = box_edges(parts, frame.item);
@@ -288,20 +269,14 @@ fn inline_box(
     if !end_edge {
         (edges.margin.right, edges.border.right, edges.padding.right) = (0.0, 0.0, 0.0);
     }
-    let glyphs = if frame.hollow {
-        0.0
-    } else {
-        item.face.height()
-    };
+    let height = item.face.height()
+        + edges.padding.top
+        + edges.padding.bottom
+        + edges.border.top
+        + edges.border.bottom;
     let size = Size {
         width: clamp_px(right - frame.origin.x).max(0.0),
-        height: clamp_px(
-            glyphs
-                + edges.padding.top
-                + edges.padding.bottom
-                + edges.border.top
-                + edges.border.bottom,
-        ),
+        height: if empty { 0.0 } else { clamp_px(height) },
     };
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
@@ -340,14 +315,14 @@ fn text_fragment(
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }
 
-fn break_box(cx: &mut LayoutContext<'_>, item: &Item) -> FragmentId {
+fn break_box(cx: &mut LayoutContext<'_>, item: &Item, bare: bool) -> FragmentId {
     let kind = FragmentKind::Box {
         layout_box: item.layout_box,
         edges: BoxEdges::default(),
     };
     let size = Size {
         width: 0.0,
-        height: item.face.height(),
+        height: if bare { 0.0 } else { item.face.height() },
     };
     cx.fragments.push(kind, item.node, item.style, size, &[])
 }

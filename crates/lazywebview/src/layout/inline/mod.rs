@@ -15,13 +15,15 @@
 //! Then `intrinsic.rs` sums the pieces, and [`layout`] lays lines out one
 //! at a time: `wrap.rs` chooses what goes on the line, `line_box.rs` its
 //! height and baselines (`vertical-align`, the line-height quirk),
-//! `emit.rs` its fragments, aligned by `text-align` (justification is
+//! `bidi.rs` its order in an `rtl` container, `emit.rs` its fragments,
+//! aligned by `text-align` (justification is
 //! recorded in [`FragmentKind::Text`](super::fragment::FragmentKind)'s
 //! `justify`). Atomic inlines (inline-blocks, inline tables, images) and
 //! floats are laid out through [`LayoutContext::layout`] with
 //! [`Sizing::FitContent`]; floats are placed through the [`FloatContext`]
 //! beside the line they are met on, or below it when they do not fit.
 
+mod bidi;
 pub mod breaks;
 mod emit;
 mod intrinsic;
@@ -47,7 +49,7 @@ use super::tree::BoxId;
 use crate::dom::QuirksMode;
 use crate::geom::Point;
 use crate::limits::{FRAGMENTS_PER_PIECE, clamp_px};
-use crate::style::{ComputedStyle, StyleId, TextAlign};
+use crate::style::{ComputedStyle, Direction, StyleId, TextAlign};
 
 /// C2's per-render memo: each container's prepared content, so intrinsic
 /// sizing and every layout of it share one measurement.
@@ -200,6 +202,12 @@ fn lay_out(
     let mut placed = Vec::new();
     let mut vertical = Vertical::default();
     let mut kids = Vec::new();
+    let rtl = style.inherited.direction == Direction::Rtl;
+    let mut reorder = bidi::Reorder::default();
+    let bidi_parts = bidi::Parts {
+        items: &prepared.items,
+        styles,
+    };
     let mut baselines: Option<Baselines> = None;
     let mut indent = first_line_indent(cx, container, style, lines.width);
     let budget = FRAGMENTS_PER_PIECE
@@ -244,10 +252,15 @@ fn lay_out(
             }
         }
         let empty = is_empty(&placed, &resolved.edges);
-        vertical.compute(&vertical_parts, &placed, empty);
         let (left, width) = placer.room;
         let mut placement = align(style, &placed, prepared, line, width, indent);
         placement.flat = breaker.is_flat();
+        // Past the fragment budget a line's boxes are not balanced, so it
+        // stays in logical order.
+        if rtl && !placement.flat {
+            reorder.line(&bidi_parts, &mut placed);
+        }
+        vertical.compute(&vertical_parts, &placed, empty);
         spent = spent.saturating_add(placed.len());
         indent = 0.0;
         let fragment = emit::line(cx, &emit_parts, &placed, &vertical, placement, &mut kids);
@@ -323,29 +336,46 @@ fn align(
     width: f32,
     indent: f32,
 ) -> emit::Placement {
-    let free = clamp_px(width - line.width);
+    let mut free = clamp_px(width - line.width);
+    // Spaces ending the last line or a forced break hang only where they
+    // do not fit (CSS Text 3 §4.1.3: they hang conditionally), so the part
+    // that fits is aligned with the text (`inline-pre-wrap-align-spaces`).
+    if line.forced || line.last {
+        free = clamp_px(free - line.hang.min(free).max(0.0));
+    }
+    // `rtl`: the indent is on the right, inside `line.width`.
+    let rtl = style.inherited.direction == Direction::Rtl;
     let mut placement = emit::Placement {
         width,
-        start: indent,
+        start: if rtl { 0.0 } else { indent },
         justify: 0.0,
         forced: line.forced,
         flat: false,
     };
     // Content that overflows starts at the start edge (CSS Text 3 §7.1).
     if free <= 0.0 {
+        if rtl {
+            placement.start = free;
+        }
         return placement;
     }
-    match style.inherited.text_align {
-        TextAlign::Right | TextAlign::End | TextAlign::WebkitRight => placement.start += free,
-        TextAlign::Center | TextAlign::WebkitCenter => placement.start += free / 2.0,
+    let to_start = if rtl { free } else { 0.0 };
+    placement.start += match style.inherited.text_align {
+        TextAlign::Right | TextAlign::WebkitRight => free,
+        TextAlign::Left | TextAlign::WebkitLeft => 0.0,
+        TextAlign::End => free - to_start,
+        TextAlign::Center | TextAlign::WebkitCenter => free / 2.0,
         TextAlign::Justify if !line.last && !line.forced => {
             let separators = separators(placed, prepared, line.hang > 0.0);
             if separators > 0 {
                 placement.justify = free / separators as f32;
+                0.0
+            } else {
+                to_start
             }
         }
-        _ => {}
-    }
+        TextAlign::Start | TextAlign::Justify => to_start,
+    };
     placement
 }
 

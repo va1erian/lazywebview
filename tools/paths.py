@@ -5,6 +5,7 @@ which git ignores, and every worktree reads it from there. Micro-fixtures
 and their references are committed under `corpus/micro/`.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,20 @@ def fixtures(names=()):
     if unmatched:
         raise SystemExit(f"no fixture matches {', '.join(unmatched)}")
     return chosen
+
+
+_MODES_MARKER = re.compile(r"<!--\s*lw-modes:\s*([a-z, ]+?)\s*-->")
+
+
+def modes_of(path, modes):
+    """`modes` narrowed to the ones the fixture asks for with a comment such
+    as `<!-- lw-modes: real -->` in its first line: text no fixed-metrics
+    font can stand in for (Arabic, which Chrome shapes) stays out of fixed
+    mode's reference."""
+    with open(path, encoding="utf-8-sig") as page:
+        found = _MODES_MARKER.search(page.readline())
+    wanted = found.group(1).replace(" ", "").split(",") if found else modes
+    return tuple(m for m in modes if m in wanted)
 
 
 def variant(name, width, mode):

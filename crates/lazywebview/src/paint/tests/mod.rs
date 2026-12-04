@@ -6,6 +6,7 @@ mod support;
 mod backgrounds;
 mod borders;
 mod clips;
+mod collapsed;
 mod links;
 mod order;
 mod stress;

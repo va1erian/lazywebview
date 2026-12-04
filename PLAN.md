@@ -274,8 +274,10 @@ attributes (`width`, `height`, `align`, `valign`, `bgcolor`, `background`,
 
 **Later, behind fixtures that need it** (absent from the corpus, common in
 newer mail): single-line `display: flex`, `position: relative/absolute`,
-`box-shadow`, `text-shadow`, `::before`/`::after`, bidi (`dir=rtl`),
-`text-overflow`, CSS variables.
+`box-shadow`, `text-shadow`, `::before`/`::after`, the bidi algorithm,
+`text-overflow`, CSS variables. `dir=rtl` itself does occur (`m06` uses it to
+reverse its columns), so line direction and the order of atomic inlines are
+handled; reordering runs of mixed-direction text is the part that is not.
 
 **Out**: scripting, animation, transitions, transforms, grid, multi-column,
 forms as controls, SVG, `<video>`, web fonts (`@font-face` is parsed and
@@ -338,7 +340,7 @@ names the files it may touch.
   development uses the latest stable (1.100.1, `rust-toolchain.toml`) but the
   crate's `rust-version` stays at what its consumers pin. — *Green on both.*
 
-### P1 — parallel tracks
+### P1 — parallel tracks (done: every track is merged)
 
 Each track has one layer of the scoreboard to itself, so its progress is
 visible while the others are unfinished.
@@ -477,6 +479,15 @@ Notes per track:
 
 ### P2 — convergence on real mail (parallel, one agent per 2–3 mails)
 
+*Status.* Fixed mode, mean over both widths (`lw.py score --modes fixed`):
+`dom` 1.000 and `style` 0.997 / 0.998 everywhere; `layout` / `text` 0.955 /
+0.950 on the micro-fixtures and 0.952 / 0.917 on the mails. Engine 478,208
+bytes, 23% of the budget; the slowest mail takes 4.6 ms (`lw.py bench`). Real
+mode is recorded only where Windows can draw it. The bar below is not met:
+`docs/KNOWN.md` lists the misses that remain, `docs/TRIAGE.md` where the first
+ones went. The `ink` score (`docs/DUMP.md`) is the one to read for pixels once
+real mode is scored; `pixel` is flattered by white page area.
+
 Loop per mail: `lw.py diff mNN` → take the first layout miss whose parent is
 right → **reduce it to a micro-fixture** (commit it with its reference) → fix
 in the owning module → `lw.py score --check`. No fix lands without the
@@ -528,8 +539,9 @@ C1's stubs); C2 and C4 join when C1's entry points are real.
 - **win32ui lacks a few drawing features** (text alpha, letter-spacing,
   offscreen target). They are small upstream PRs but they are in another
   repository; track W owns getting them merged.
-- **Folded opacity and no bidi** are visible approximations. Both are listed
-  in "Later"; neither appears in the corpus beyond `direction: ltr`.
+- **Folded opacity and no bidi algorithm** are visible approximations. Both
+  are listed in "Later" and in `docs/KNOWN.md`; the corpus needs `dir=rtl` only
+  for line direction (`m06`).
 - **Underline position and thickness** are not in `FontMetrics` (win32ui's
   `Font::metrics()` does not report them). Paint derives them from the font
   size; if `pixel` misses trace back to it, adding two fields is a contract

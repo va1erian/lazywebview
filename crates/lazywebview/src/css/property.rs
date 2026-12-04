@@ -91,6 +91,7 @@ properties! {
     BorderBottomLeftRadius = "border-bottom-left-radius", false;
     BorderCollapse = "border-collapse", true;
     BorderSpacing = "border-spacing", true;
+    CaptionSide = "caption-side", true;
     TableLayout = "table-layout", false;
     VerticalAlign = "vertical-align", false;
     Color = "color", true;
@@ -106,6 +107,7 @@ properties! {
     FontWeight = "font-weight", true;
     FontStyle = "font-style", true;
     LineHeight = "line-height", true;
+    Direction = "direction", true;
     TextAlign = "text-align", true;
     TextIndent = "text-indent", true;
     TextDecorationLine = "text-decoration-line", false;

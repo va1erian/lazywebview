@@ -813,11 +813,23 @@
   "style": 1.0,
   "text": 1.0
  },
+ "inline-br-after-atomic-quirks.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-br-after-atomic-quirks.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-br-line-height-limited-quirks.480.fixed": {
   "dom": 1.0,
-  "layout": 0.3333,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.5
+  "text": 1.0
  },
  "inline-br-line-height-limited-quirks.480.real": {
   "dom": 1.0,
@@ -828,9 +840,9 @@
  },
  "inline-br-line-height-limited-quirks.800.fixed": {
   "dom": 1.0,
-  "layout": 0.3333,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.5
+  "text": 1.0
  },
  "inline-br-line-height-limited-quirks.800.real": {
   "dom": 1.0,
@@ -841,9 +853,9 @@
  },
  "inline-br-line-height-quirks.480.fixed": {
   "dom": 1.0,
-  "layout": 0.4444,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.5
+  "text": 1.0
  },
  "inline-br-line-height-quirks.480.real": {
   "dom": 1.0,
@@ -854,9 +866,9 @@
  },
  "inline-br-line-height-quirks.800.fixed": {
   "dom": 1.0,
-  "layout": 0.4444,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.5
+  "text": 1.0
  },
  "inline-br-line-height-quirks.800.real": {
   "dom": 1.0,
@@ -967,9 +979,9 @@
  },
  "inline-combining-marks.480.fixed": {
   "dom": 1.0,
-  "layout": 0.1667,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.0
+  "text": 1.0
  },
  "inline-combining-marks.480.real": {
   "dom": 1.0,
@@ -980,14 +992,26 @@
  },
  "inline-combining-marks.800.fixed": {
   "dom": 1.0,
-  "layout": 0.1667,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.0
+  "text": 1.0
  },
  "inline-combining-marks.800.real": {
   "dom": 1.0,
   "layout": 1.0,
   "pixel": 0.9972,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-empty-line-valign.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-empty-line-valign.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -1195,11 +1219,35 @@
   "style": 1.0,
   "text": 0.8889
  },
+ "inline-mandatory-breaks.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-mandatory-breaks.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-pre-wrap-align-spaces.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-pre-wrap-align-spaces.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "inline-rtl-inline-blocks.480.fixed": {
   "dom": 1.0,
-  "layout": 0.5333,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.0
+  "text": 1.0
  },
  "inline-rtl-inline-blocks.480.real": {
   "dom": 1.0,
@@ -1210,9 +1258,9 @@
  },
  "inline-rtl-inline-blocks.800.fixed": {
   "dom": 1.0,
-  "layout": 0.5333,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.0
+  "text": 1.0
  },
  "inline-rtl-inline-blocks.800.real": {
   "dom": 1.0,
@@ -1220,6 +1268,30 @@
   "pixel": 0.9687,
   "style": 1.0,
   "text": 0.0
+ },
+ "inline-rtl-mixed.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-rtl-mixed.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-rtl-text.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "inline-rtl-text.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
  },
  "inline-text-align-spacing.480.fixed": {
   "dom": 1.0,
@@ -1403,9 +1475,9 @@
  },
  "m01.480.fixed": {
   "dom": 1.0,
-  "layout": 0.9044,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7667
+  "text": 1.0
  },
  "m01.480.real": {
   "dom": 1.0,
@@ -1416,9 +1488,9 @@
  },
  "m01.800.fixed": {
   "dom": 1.0,
-  "layout": 0.901,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7667
+  "text": 1.0
  },
  "m01.800.real": {
   "dom": 1.0,
@@ -1533,9 +1605,9 @@
  },
  "m06.480.fixed": {
   "dom": 1.0,
-  "layout": 0.8764,
+  "layout": 0.9852,
   "style": 0.9762,
-  "text": 0.869
+  "text": 0.9724
  },
  "m06.480.real": {
   "dom": 1.0,
@@ -1546,9 +1618,9 @@
  },
  "m06.800.fixed": {
   "dom": 1.0,
-  "layout": 0.835,
+  "layout": 0.9851,
   "style": 0.9762,
-  "text": 0.8188
+  "text": 0.9732
  },
  "m06.800.real": {
   "dom": 1.0,
@@ -1754,7 +1826,7 @@
  },
  "m14.800.fixed": {
   "dom": 1.0,
-  "layout": 0.9922,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -2027,9 +2099,9 @@
  },
  "parse-entities-nonlatin.480.fixed": {
   "dom": 1.0,
-  "layout": 0.3,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.375
+  "text": 0.8333
  },
  "parse-entities-nonlatin.480.real": {
   "dom": 1.0,
@@ -2040,9 +2112,9 @@
  },
  "parse-entities-nonlatin.800.fixed": {
   "dom": 1.0,
-  "layout": 0.3,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.375
+  "text": 1.0
  },
  "parse-entities-nonlatin.800.real": {
   "dom": 1.0,
@@ -2285,11 +2357,23 @@
   "style": 1.0,
   "text": 1.0
  },
+ "table-caption-align.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-caption-align.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "table-caption-side-bottom.480.fixed": {
   "dom": 1.0,
-  "layout": 0.3571,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.1667
+  "text": 1.0
  },
  "table-caption-side-bottom.480.real": {
   "dom": 1.0,
@@ -2300,9 +2384,9 @@
  },
  "table-caption-side-bottom.800.fixed": {
   "dom": 1.0,
-  "layout": 0.3571,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.1667
+  "text": 1.0
  },
  "table-caption-side-bottom.800.real": {
   "dom": 1.0,
@@ -2464,6 +2548,18 @@
   "dom": 1.0,
   "layout": 1.0,
   "pixel": 0.9888,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-collapse-part-borders.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "table-collapse-part-borders.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },
@@ -2963,9 +3059,9 @@
  },
  "table-thead-tfoot-order.480.fixed": {
   "dom": 1.0,
-  "layout": 0.7561,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 1.0
  },
  "table-thead-tfoot-order.480.real": {
   "dom": 1.0,
@@ -2976,9 +3072,9 @@
  },
  "table-thead-tfoot-order.800.fixed": {
   "dom": 1.0,
-  "layout": 0.7561,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.7778
+  "text": 1.0
  },
  "table-thead-tfoot-order.800.real": {
   "dom": 1.0,

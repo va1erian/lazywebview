@@ -132,6 +132,14 @@ pub fn border_collapse(keyword: K) -> Option<BorderCollapse> {
     })
 }
 
+pub fn caption_side(keyword: K) -> Option<CaptionSide> {
+    Some(match keyword {
+        K::Top => CaptionSide::Top,
+        K::Bottom => CaptionSide::Bottom,
+        _ => return None,
+    })
+}
+
 pub fn table_layout(keyword: K) -> Option<TableLayout> {
     Some(match keyword {
         K::Auto => TableLayout::Auto,
@@ -145,6 +153,14 @@ pub fn font_style(keyword: K) -> Option<FontStyle> {
         K::Normal => FontStyle::Normal,
         K::Italic => FontStyle::Italic,
         K::Oblique => FontStyle::Oblique,
+        _ => return None,
+    })
+}
+
+pub fn direction(keyword: K) -> Option<Direction> {
+    Some(match keyword {
+        K::Ltr => Direction::Ltr,
+        K::Rtl => Direction::Rtl,
         _ => return None,
     })
 }
