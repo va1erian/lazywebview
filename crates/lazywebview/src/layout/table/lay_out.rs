@@ -109,7 +109,6 @@ pub fn table(cx: &mut LayoutContext<'_>, id: BoxId, table: &Prepared, space: Spa
         row_left: border.left + padding.left + outer_spacing,
         row_width: (width - extras - 2.0 * outer_spacing).max(0.0),
         grid_top: grid_top + border.top + padding.top,
-        spacing,
     };
     let edges = BoxEdges {
         margin: horizontal.margin,

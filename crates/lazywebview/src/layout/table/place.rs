@@ -28,7 +28,6 @@ pub struct Placement<'a> {
     pub row_width: f32,
     /// The top of the grid inside the table's border and padding.
     pub grid_top: f32,
-    pub spacing: f32,
 }
 
 /// From the top of a span's first row to the bottom of its last.
@@ -97,11 +96,17 @@ pub fn table(
 ) -> Laid {
     let rows = row_fragments(cx, table, p, cells);
     column_fragments(cx, table, p, &mut kids);
-    let mut next_top = p.rows_top();
+    // Probed (`table-empty-row-group`): a group without rows is zero high
+    // where the previous group ended, before any border spacing.
+    let mut group_end = p.grid_top;
     let mut group_kids = Vec::new();
     for group in &table.grid.groups {
-        let top = p.tops.get(group.rows.start).copied().unwrap_or(next_top);
-        let height = span_height(p.rows, p.tops, group.rows.clone());
+        let (top, height) = if group.rows.is_empty() {
+            (group_end, 0.0)
+        } else {
+            let top = p.tops.get(group.rows.start).copied().unwrap_or(group_end);
+            (top, span_height(p.rows, p.tops, group.rows.clone()))
+        };
         group_kids.clear();
         for (row, &fragment) in rows
             .iter()
@@ -130,9 +135,7 @@ pub fn table(
             },
             fragment,
         });
-        if !group.rows.is_empty() {
-            next_top = top + height + p.spacing;
-        }
+        group_end = top + height;
     }
     let size = Size { width, height };
     let fragment = push_box(cx, id, edges, size, &kids);
