@@ -1,0 +1,16 @@
+<!doctype html>
+<style>
+div, h2, ul, b, a { margin: 4px; }
+.r { display: revert; font-size: revert; font-weight: revert; margin: revert; list-style-type: revert; color: revert; }
+span.r { display: revert; }
+p { color: green }
+p.r { color: revert }
+</style>
+<div>before</div>
+<h2 class="r">revert heading</h2>
+<div class="r" style="font-weight: bold">revert div</div>
+<span class="r">revert span</span>
+<ul class="r"><li class="r">item</li></ul>
+<p class="r">revert on author</p>
+<a href="#" class="r">link</a>
+<b class="r">bold</b>

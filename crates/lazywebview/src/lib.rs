@@ -112,6 +112,6 @@ pub fn render(html: &str, host: &mut dyn Host, options: &RenderOptions) -> Page 
     Page {
         list: paint::paint(&document, &styles, &fragments, viewport),
         #[cfg(feature = "dump")]
-        dump: dump::build(&document, &styles, &fragments, viewport),
+        dump: dump::build(&document, &styles, &fragments, host, viewport),
     }
 }

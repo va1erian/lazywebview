@@ -177,7 +177,10 @@ The rest of the contract:
 
 - Every element's box yields at least one `Box` fragment with its `NodeId`
   and used edges, table rows and row groups included.
-- Text fragments are ascent + descent high, one per text node per line.
+- Text fragments are ascent + descent high, one per text node per line (a tab
+  and a preserved newline are fragments of their own). The dump reports each
+  fragment as a rectangle and, for `pre-wrap`, cuts the spaces that start a line
+  or hang off a wrapped one into rectangles of their own (`dump/text_rects.rs`).
 - Line breaking is behind `inline::breaks::opportunities(&str) ->
   (offset, Allowed | Mandatory)`.
 - Floats are behind `float::FloatContext::{room, place, clear, bottom}`,
