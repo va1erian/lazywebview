@@ -28,7 +28,7 @@ pub fn render(html: String, args: &Args) -> Result<Page, String> {
         .join()
         .map_err(|_| "the render thread panicked".to_owned())?;
     if let Some(path) = &args.png {
-        render_to_png(Arc::new(page.list.clone()), &host, path)?;
+        render_to_png(Arc::new(page.list.clone()), &host, args.width, path)?;
     }
     Ok(page)
 }

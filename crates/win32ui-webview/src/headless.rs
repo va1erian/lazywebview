@@ -1,8 +1,11 @@
 //! Rendering to pixels without a visible app, for the test harness.
 //!
 //! win32ui has no offscreen render target (`docs/WIN32UI-NEEDS.md`), so the
-//! list is painted into a borderless window exactly as big as the page and
-//! read back with `PrintWindow`. The window lives on its own thread with DPI
+//! list is painted into a borderless window and read back with
+//! `PrintWindow`. Windows paints only the part of a window that is on the
+//! screen, so a page taller than the screen is painted and read one
+//! screen-high band at a time and the bands are joined. The window lives on
+//! its own thread with DPI
 //! virtualisation switched on, which makes the scale 1.0 whatever the
 //! display's: one CSS pixel is one device pixel, as in the Chrome reference.
 //! It is on screen (but never takes focus or a taskbar button) for the
@@ -21,6 +24,7 @@ use win32ui::{
     WindowHandler, WindowStyle,
 };
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 
 use crate::fonts::Fonts;
 use crate::images::ImageStore;
@@ -47,6 +51,13 @@ struct Handler {
     surface: RefCell<Option<D2dSurface>>,
     painter: RefCell<Painter>,
     painted: Cell<bool>,
+    /// Page rows already read back, and the pixels read so far.
+    done: Cell<u32>,
+    pixels: RefCell<Vec<u8>>,
+    /// The page row the window currently shows at its top.
+    top: Cell<u32>,
+    page_height: u32,
+    band_height: u32,
     settle: Cell<Option<TimerId>>,
     watchdog: Cell<Option<TimerId>>,
     out: Shared,
@@ -77,17 +88,45 @@ impl Handler {
             images: &self.images,
             selection: None,
         };
-        let height = self.list.size().height;
-        let outcome = self
-            .painter
-            .borrow_mut()
-            .paint(&mut canvas, &scene, 0.0, height);
+        let top = self.top.get() as f32;
+        canvas.set_translation(0.0, -top);
+        let outcome =
+            self.painter
+                .borrow_mut()
+                .paint(&mut canvas, &scene, top, top + self.band_height as f32);
         let _ = canvas.end_draw();
         if outcome.deferred_uploads {
             window.invalidate();
         } else if !self.painted.replace(true) {
             self.settle.set(window.set_timer(SETTLE_MS).ok());
         }
+    }
+
+    /// Keeps the rows of the band just captured that are new, and asks for
+    /// the next band; `None` once the page is whole. The last band is
+    /// shifted up to end at the page's bottom so every band is full height.
+    fn take_band(&self, window: &Window, band: RgbaImage) -> Result<Option<RgbaImage>, String> {
+        let row_bytes = (band.width as usize)
+            .checked_mul(4)
+            .ok_or("the page is too wide")?;
+        let skip = self.done.get() - self.top.get();
+        let fresh = band.pixels.get(skip as usize * row_bytes..);
+        let mut pixels = self.pixels.borrow_mut();
+        pixels.extend_from_slice(fresh.ok_or("the capture is smaller than the window")?);
+        let done = self.top.get() + band.height;
+        self.done.set(done);
+        if done < self.page_height {
+            self.top
+                .set(done.min(self.page_height - self.band_height));
+            self.painted.set(false);
+            window.invalidate();
+            return Ok(None);
+        }
+        Ok(Some(RgbaImage {
+            width: band.width,
+            height: self.page_height,
+            pixels: std::mem::take(&mut pixels),
+        }))
     }
 
     fn finish(&self, window: &Window, result: Result<RgbaImage, String>) {
@@ -114,7 +153,13 @@ impl WindowHandler for Handler {
                 Some(0)
             }
             Message::Timer { id } if Some(id) == self.settle.get() => {
-                self.finish(window, window.capture().map_err(|e| e.to_string()));
+                window.kill_timer(id);
+                let band = window.capture().map_err(|e| e.to_string());
+                match band.and_then(|band| self.take_band(window, band)) {
+                    Ok(None) => {}
+                    Ok(Some(page)) => self.finish(window, Ok(page)),
+                    Err(message) => self.finish(window, Err(message)),
+                }
                 Some(0)
             }
             Message::Timer { id } if Some(id) == self.watchdog.get() => {
@@ -144,8 +189,8 @@ pub fn render_to_image(
         let _ = host.images().size(&image.url);
     }
     let size = list.size();
-    let width = (size.width.ceil().max(1.0) as i32).min(16_384);
-    let height = (size.height.ceil().max(1.0) as u32).min(MAX_HEADLESS_HEIGHT) as i32;
+    let width = size.width.ceil().max(1.0) as i32;
+    let height = (size.height.ceil().max(1.0) as u32).min(MAX_HEADLESS_HEIGHT);
     let (fonts, images) = (Arc::clone(host.fonts()), Arc::clone(host.images()));
     std::thread::Builder::new()
         .name("lazywebview-headless".into())
@@ -158,20 +203,33 @@ pub fn render_to_image(
                 surface: RefCell::new(None),
                 painter: RefCell::new(Painter::new()),
                 painted: Cell::new(false),
+                done: Cell::new(0),
+                pixels: RefCell::new(Vec::new()),
+                top: Cell::new(0),
+                page_height: height,
+                band_height: height,
                 settle: Cell::new(None),
                 watchdog: Cell::new(None),
                 out: Rc::default(),
             };
-            window_render(handler, width, height)
+            window_render(handler, width)
         })
         .map_err(|e| format!("cannot start the render thread: {e}"))?
         .join()
         .unwrap_or_else(|_| Err("the render thread panicked".into()))
 }
 
-fn window_render(handler: Handler, width: i32, height: i32) -> Result<RgbaImage, String> {
+/// The window the band is painted in: as wide as the page and as tall as the
+/// screen allows, so the part Windows paints is all of it.
+fn window_render(mut handler: Handler, width: i32) -> Result<RgbaImage, String> {
     // SAFETY: a plain constant, and it affects only the calling thread.
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
+    // SAFETY: `GetSystemMetrics` reads no memory; it runs after the thread
+    // became DPI-unaware, so it answers in the same pixels the window uses.
+    let (screen_width, screen_height) =
+        unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let width = width.min(screen_width.max(1));
+    handler.band_height = handler.page_height.min(u32::try_from(screen_height).unwrap_or(1).max(1));
     win32ui::init();
     let name = format!(
         "lazywebview.headless.{}",
@@ -184,7 +242,7 @@ fn window_render(handler: Handler, width: i32, height: i32) -> Result<RgbaImage,
         None,
         WindowStyle::new().popup().visible(),
         WindowExStyle::new().with(QUIET_WINDOW),
-        Rect::new(0, 0, width, height),
+        Rect::new(0, 0, width, handler.band_height as i32),
         "lazywebview",
         handler,
     )
@@ -215,12 +273,30 @@ pub fn render_html(html: &str, viewport: (f32, f32)) -> Result<RgbaImage, String
     render_to_image(Arc::new(list), &host, Color::rgb(255, 255, 255))
 }
 
-/// [`render_to_image`] on white, written to `path` as a PNG.
+/// [`render_to_image`] on white, cut off at `viewport_width` (as the
+/// reference screenshots are) and written to `path` as a PNG.
 pub fn render_to_png(
     list: Arc<DisplayList>,
     host: &DirectWriteHost,
+    viewport_width: f32,
     path: &std::path::Path,
 ) -> Result<(), String> {
-    let image = render_to_image(list, host, Color::rgb(255, 255, 255))?;
+    let mut image = render_to_image(list, host, Color::rgb(255, 255, 255))?;
+    crop_width(&mut image, viewport_width);
     crate::decode::write_png(&image, path)
+}
+
+fn crop_width(image: &mut RgbaImage, width: f32) {
+    let width = (width.max(1.0) as u32).min(image.width);
+    if width == image.width {
+        return;
+    }
+    let (from, to) = (image.width as usize * 4, width as usize * 4);
+    image.pixels = image
+        .pixels
+        .chunks_exact(from)
+        .flat_map(|row| &row[..to])
+        .copied()
+        .collect();
+    image.width = width;
 }

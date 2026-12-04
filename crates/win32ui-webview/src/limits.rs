@@ -61,7 +61,7 @@ pub const MAX_TILES: u64 = 4096;
 /// Most stops of one gradient that are used.
 pub const MAX_GRADIENT_STOPS: usize = 256;
 
-/// The largest height, in device pixels, of a headless render: Direct2D
-/// cannot make a render target taller than this, and the references the
-/// harness compares with are cut off at the same height.
+/// The largest height, in device pixels, of a headless render: the
+/// references the harness compares with are cut off at the same height, and
+/// a taller page would join more bands than a test should wait for.
 pub const MAX_HEADLESS_HEIGHT: u32 = 16_000;
