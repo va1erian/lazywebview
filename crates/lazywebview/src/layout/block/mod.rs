@@ -22,6 +22,7 @@ mod collapse;
 mod floats;
 mod flow;
 mod marker;
+mod positioned;
 pub mod sizing;
 
 #[cfg(test)]
@@ -90,10 +91,10 @@ fn block_children_widths(cx: &mut LayoutContext<'_>, id: BoxId) -> IntrinsicWidt
         let Some(child_box) = boxes.get(child) else {
             continue;
         };
-        if matches!(child_box.kind, BoxKind::Marker(_)) {
+        let style = styles.get(child_box.style);
+        if matches!(child_box.kind, BoxKind::Marker(_)) || positioned::is_out_of_flow(style) {
             continue;
         }
-        let style = styles.get(child_box.style);
         let beside_floats = style.float != Float::None
             || matches!(child_box.kind, BoxKind::Table | BoxKind::Replaced)
             || establishes_formatting_context(style);

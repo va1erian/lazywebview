@@ -12,6 +12,7 @@
 use super::collapse::{Above, Cursor, Placed, Strut};
 use super::floats::{self, release};
 use super::marker;
+use super::positioned;
 use super::sizing::{self, Frame};
 use super::{
     children_containing_height, establishes_formatting_context, is_quirky_container, quirks_fill,
@@ -122,6 +123,10 @@ pub(super) fn content(
             | BoxKind::LineBreak
             | BoxKind::TableColumn
             | BoxKind::TableColumnGroup => continue,
+            _ if positioned::is_out_of_flow(style) => {
+                positioned::place(cx, child, container, cursor, kids);
+                continue;
+            }
             _ if style.float != Float::None => {
                 floats::float(cx, child, style, container, cursor, floats, kids);
                 continue;
@@ -190,7 +195,10 @@ pub(super) fn leading_margins(cx: &LayoutContext<'_>, id: BoxId, base: f32) -> S
         }
         let first = boxes.children(parent).find(|&child| {
             boxes.get(child).is_some_and(|b| {
-                !matches!(b.kind, BoxKind::Marker(_)) && styles.get(b.style).float == Float::None
+                let style = styles.get(b.style);
+                !matches!(b.kind, BoxKind::Marker(_))
+                    && style.float == Float::None
+                    && !positioned::is_out_of_flow(style)
             })
         });
         let Some((child, child_box)) = first.and_then(|c| Some((c, boxes.get(c)?))) else {
