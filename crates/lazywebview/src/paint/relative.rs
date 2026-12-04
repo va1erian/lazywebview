@@ -60,6 +60,10 @@ impl Iterator for Shifted<'_> {
             && let FragmentKind::Box { edges, .. } = fragment.kind
         {
             let style = self.styles.get(fragment.style);
+            if style.position == Position::Fixed {
+                // Placed against the viewport, so no ancestor moves it.
+                open.shift = Point::default();
+            }
             if style.position == Position::Relative {
                 let offset = offset(style, open.base, open.definite_height);
                 open.shift = Point {

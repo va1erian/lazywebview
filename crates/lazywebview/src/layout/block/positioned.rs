@@ -64,6 +64,9 @@ struct Axis {
     /// With both insets set and nothing auto, the end inset wins (a
     /// right-to-left containing block's horizontal axis).
     end_wins: bool,
+    /// Equal `auto` margins never go negative on the horizontal axis
+    /// (§10.3.7); on the vertical one they may (§10.6.4).
+    keep_in_start: bool,
 }
 
 impl Axis {
@@ -86,7 +89,8 @@ impl Axis {
             (Some(start), Some(end)) => {
                 let free = extent - start - end - size - margin_start - margin_end;
                 match (self.margin_start_auto, self.margin_end_auto) {
-                    (true, true) => start + (free / 2.0).max(0.0),
+                    (true, true) if self.keep_in_start => start + (free / 2.0).max(0.0),
+                    (true, true) => start + free / 2.0,
                     (true, false) => start + margin_start + free,
                     (false, true) => start + margin_start,
                     (false, false) if self.end_wins => from_end(end),
@@ -167,6 +171,7 @@ pub(super) fn place(
         margin_end_auto: is_auto(style.margin.right),
         static_start: static_start.x,
         end_wins: container_direction(cx, container) == Direction::Rtl,
+        keep_in_start: true,
     };
     let vertical = Axis {
         start: top,
@@ -178,6 +183,7 @@ pub(super) fn place(
         margin_end_auto: is_auto(style.margin.bottom),
         static_start: static_start.y,
         end_wins: false,
+        keep_in_start: false,
     };
     kids.push(Child {
         offset: Point {
