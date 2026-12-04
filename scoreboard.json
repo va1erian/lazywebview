@@ -35,6 +35,54 @@
   "style": 1.0,
   "text": 1.0
  },
+ "block-absolute-cell-nested-table.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-nested-table.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-percent-height.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-percent-height.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-rowspan.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-rowspan.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-static-position.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "block-absolute-cell-static-position.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
  "block-absolute-fixed-in-cell.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
@@ -85,15 +133,39 @@
  },
  "block-absolute-positioned-cell.480.fixed": {
   "dom": 1.0,
-  "layout": 0.8,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.6
+  "text": 1.0
  },
  "block-absolute-positioned-cell.800.fixed": {
   "dom": 1.0,
-  "layout": 0.8,
+  "layout": 1.0,
   "style": 1.0,
-  "text": 0.6
+  "text": 1.0
+ },
+ "block-absolute-positioned-row.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.8462,
+  "style": 1.0,
+  "text": 0.7143
+ },
+ "block-absolute-positioned-row.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.8462,
+  "style": 1.0,
+  "text": 0.7143
+ },
+ "block-absolute-positioned-table.480.fixed": {
+  "dom": 1.0,
+  "layout": 0.8462,
+  "style": 1.0,
+  "text": 0.7143
+ },
+ "block-absolute-positioned-table.800.fixed": {
+  "dom": 1.0,
+  "layout": 0.8462,
+  "style": 1.0,
+  "text": 0.7143
  },
  "block-absolute-static-position.480.fixed": {
   "dom": 1.0,
