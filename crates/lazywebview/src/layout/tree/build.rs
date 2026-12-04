@@ -35,6 +35,7 @@ mod tests;
 use super::{BoxId, BoxKind, BoxTree, LayoutBox};
 use crate::dom::{Document, Edge, NodeData, NodeId, known};
 use crate::limits::{MAX_BOX_DEPTH, MAX_NODES};
+use crate::style::computed::{LengthAuto, LengthPercentage};
 use crate::style::{ComputedStyle, Display, Float, StyleId, Styles};
 
 /// The box tree of `document`. Takes the styles mutably because anonymous
@@ -89,6 +90,7 @@ impl Builder<'_> {
             let node = match edge {
                 Edge::Open(node) => node,
                 Edge::Close(node) => {
+                    self.close_cut_inline(styles);
                     self.open.pop();
                     self.counters.close(node);
                     continue;
@@ -219,6 +221,7 @@ impl Builder<'_> {
                 cut: None,
             }) = self.open.get(index).copied()
                 && self.tree.first_child(id).is_none()
+                && !self.has_inline_edges(id, styles)
             {
                 self.tree.detach(id);
             }
@@ -243,6 +246,41 @@ impl Builder<'_> {
             into = wrapper;
         }
         Some(into)
+    }
+
+    /// An inline still cut when it closes ends with the block that cut it,
+    /// unless it has edges: then its end edge is on a line after the block,
+    /// in a continuation (`inline-box-around-block-edges`).
+    fn close_cut_inline(&mut self, styles: &Styles) {
+        let Some(index) = self.open.len().checked_sub(1) else {
+            return;
+        };
+        let cut = self
+            .open
+            .get(index)
+            .filter(|o| o.cut.is_some())
+            .and_then(|o| o.id);
+        if cut.is_some_and(|id| self.has_inline_edges(id, styles)) {
+            self.continue_cut_inlines(index);
+        }
+    }
+
+    /// Whether the inline box `id` has a horizontal margin, border or
+    /// padding, which makes a line box even with nothing in it (CSS 2.1
+    /// §9.4.2), so it is kept when a block cuts it.
+    fn has_inline_edges(&self, id: BoxId, styles: &Styles) -> bool {
+        let Some(style) = self.tree.get(id).map(|b| styles.get(b.style)) else {
+            return false;
+        };
+        // An inline's `auto` margin is 0 (§10.3.1).
+        let zero_margin =
+            |m| matches!(m, LengthAuto::Auto) || m == LengthAuto::Length(LengthPercentage::ZERO);
+        !(zero_margin(style.margin.left)
+            && zero_margin(style.margin.right)
+            && style.border_width.left == 0.0
+            && style.border_width.right == 0.0
+            && style.padding.left == LengthPercentage::ZERO
+            && style.padding.right == LengthPercentage::ZERO)
     }
 
     /// If the box at `open[parent]` was cut, replaces it and the cut boxes

@@ -75,7 +75,10 @@ fn detach_unlinks_a_box_from_anywhere_in_the_run() {
     }
     assert!(tree.detach(b));
     assert_eq!(kids(&tree, root), [a, c]);
+    assert_eq!(tree.get(c).and_then(|c| c.previous_sibling), Some(a));
+    assert_eq!(tree.get(root).and_then(|r| r.last_child), Some(c));
     assert!(tree.detach(c));
+    assert_eq!(tree.get(root).and_then(|r| r.last_child), Some(a));
     assert!(tree.detach(a));
     assert_eq!(kids(&tree, root), []);
     assert!(!tree.detach(a), "already out");

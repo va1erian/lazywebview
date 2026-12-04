@@ -281,3 +281,29 @@ fn a_block_that_cannot_leave_its_inline_gets_an_inline_block() {
         Display::InlineBlock
     );
 }
+
+#[test]
+fn a_dropped_inline_is_continued_after_its_block() {
+    let mut page = Page::new();
+    let body = page.body;
+    let bold = page.element(body, known::B, |_| {});
+    let block = page.element(bold, known::DIV, |_| {});
+    page.text(bold, "x");
+    let tree = tree_of(&page);
+    let body_box = body_box(&tree, &page);
+    assert_eq!(
+        kids(&tree, body_box),
+        [
+            (BoxKind::Block, Some(bold), false),
+            (BoxKind::Block, None, true)
+        ]
+    );
+    let wrapper = some(tree.first_child(body_box));
+    assert_eq!(kids(&tree, wrapper), [(BoxKind::Block, Some(block), false)]);
+    let after = some(tree.children(body_box).nth(1));
+    let continued = some(tree.first_child(after));
+    assert_eq!(
+        kids(&tree, continued),
+        [(BoxKind::Text, page.document.last_child(bold), false)]
+    );
+}

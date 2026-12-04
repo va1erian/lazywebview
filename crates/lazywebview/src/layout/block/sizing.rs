@@ -163,8 +163,9 @@ impl Frame {
 /// `-webkit-right` (`<center>`, `align=center`) centres or right-aligns
 /// the box anyway (`table-align-nested-quirks`). An over-constrained right
 /// margin keeps its computed value, as `getComputedStyle` reports it.
-/// Floats and inline-level boxes resolve `auto` to 0 (§10.3.5, §10.3.9),
-/// and so does `Exact` sizing.
+/// Floats, inline-level and out-of-flow boxes resolve `auto` to 0
+/// (§10.3.5, §10.3.9, and §10.3.7 with every inset `auto`), and so does
+/// `Exact` sizing.
 pub fn inline_margins(cx: &LayoutContext<'_>, id: BoxId, space: Space, width: f32) -> (f32, f32) {
     let styles = cx.styles;
     let Some(style) = cx.boxes.get(id).map(|b| styles.get(b.style)) else {
@@ -173,7 +174,9 @@ pub fn inline_margins(cx: &LayoutContext<'_>, id: BoxId, space: Space, width: f3
     let base = space.containing_width;
     let left = length_or_zero(style.margin.left, base);
     let right = length_or_zero(style.margin.right, base);
-    let in_flow = style.float == Float::None && !style.display.is_inline_level();
+    let in_flow = style.float == Float::None
+        && !style.display.is_inline_level()
+        && !super::positioned::is_out_of_flow(style);
     if !in_flow || matches!(space.sizing, Sizing::Exact(_)) {
         return (left, right);
     }
