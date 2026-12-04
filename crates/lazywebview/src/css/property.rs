@@ -16,6 +16,14 @@ macro_rules! properties {
             /// Every property, in declaration order.
             pub const ALL: &[PropertyId] = &[$(PropertyId::$variant,)*];
 
+            /// How many properties there are: the length of a table indexed
+            /// by [`PropertyId::index`].
+            pub const COUNT: usize = Self::ALL.len();
+
+            pub fn index(self) -> usize {
+                self as usize
+            }
+
             /// The property for a lower-cased name; `None` for a shorthand
             /// or anything not implemented.
             pub fn from_name(name: &str) -> Option<PropertyId> {
@@ -124,5 +132,8 @@ mod tests {
         assert_eq!(PropertyId::from_name("margin"), None);
         assert!(PropertyId::Color.inherited());
         assert!(!PropertyId::Width.inherited());
+        for (index, &property) in PropertyId::ALL.iter().enumerate() {
+            assert_eq!(property.index(), index);
+        }
     }
 }
