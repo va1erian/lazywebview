@@ -150,7 +150,7 @@
  "block-float-held-percent-edge.480.fixed": {
   "dom": 1.0,
   "layout": 1.0,
-  "style": 0.8,
+  "style": 1.0,
   "text": 1.0
  },
  "block-float-held-percent-edge.480.real": {
@@ -162,7 +162,7 @@
  "block-float-held-percent-edge.800.fixed": {
   "dom": 1.0,
   "layout": 1.0,
-  "style": 0.8,
+  "style": 1.0,
   "text": 1.0
  },
  "block-float-held-percent-edge.800.real": {
@@ -780,6 +780,18 @@
   "dom": 1.0,
   "layout": 1.0,
   "pixel": 0.9992,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "dump-inline-percent-edges.480.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
+  "style": 1.0,
+  "text": 1.0
+ },
+ "dump-inline-percent-edges.800.fixed": {
+  "dom": 1.0,
+  "layout": 1.0,
   "style": 1.0,
   "text": 1.0
  },

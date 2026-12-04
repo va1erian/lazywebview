@@ -65,10 +65,6 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   edge is measured as one character
   (`inline-text-overflow-ellipsis`, pixels only).
 - A held float can be clipped by an `overflow: clip` sibling. No fixture yet.
-- An empty inline beside a float whose padding or margin is a percentage:
-  the dump reports pixels (`30`) where Chrome reports the percentage (`10%`).
-  `style` layer only, layout is right. `block-float-held-percent-edge`
-  (style 0.8).
 - An unloaded inline image whose box comes from its `width` and `height`
   attributes' ratio (one side `auto`, as `img{height:auto}` makes it) sits
   on its bottom edge for us. Chrome lays it out as its fallback content, an
@@ -82,7 +78,7 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   the union of them. The fix belongs to the dump's box (`dump/`): when every
   fragment rectangle has a zero width or height, report the first.
   `inline-box-around-empty-block` (layout 0.786; its third case also needs
-  the block-in-inline row below).
+  the block-in-inline entry above).
 
 **Style**
 
