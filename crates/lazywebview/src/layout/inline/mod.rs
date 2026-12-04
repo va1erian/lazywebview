@@ -28,6 +28,8 @@ mod intrinsic;
 mod items;
 mod line_box;
 mod pieces;
+#[cfg(test)]
+mod tests;
 mod wrap;
 
 use self::items::{ItemKind, Items, face_of, line_height};
@@ -44,10 +46,11 @@ use crate::geom::{Edges, Point, Size};
 use crate::limits::clamp_px;
 use crate::style::{ComputedStyle, Float, StyleId, TextAlign};
 
-/// Fragments one container's lines may hold, per piece and item of its
-/// content: an inline box spanning many lines is cut once per line, so a
-/// hostile page nesting boxes deep around a long text could otherwise make
-/// depth × lines of them. Lines past the budget are not laid out.
+/// Fragments one container's lines may hold, per piece, item and text byte
+/// of its content (a word cut anywhere makes a line per character): an
+/// inline box spanning many lines is cut once per line, so a hostile page
+/// nesting boxes deep around a long text could otherwise make depth × lines
+/// of them. Lines past the budget are not laid out.
 const FRAGMENTS_PER_PIECE: usize = 8;
 
 /// C2's per-render memo: each container's prepared content, so intrinsic
@@ -256,7 +259,9 @@ fn lay_out(
     let mut baselines: Option<Baselines> = None;
     let mut indent = first_line_indent(cx, container, style, lines.width);
     let budget = FRAGMENTS_PER_PIECE
-        .saturating_mul(prepared.pieces.len() + prepared.items.items.len())
+        .saturating_mul(
+            prepared.pieces.len() + prepared.items.items.len() + prepared.items.text.len(),
+        )
         .saturating_add(1024);
     let mut spent = 0usize;
     let mut y = 0.0f32;
