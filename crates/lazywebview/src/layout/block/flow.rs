@@ -10,6 +10,7 @@
 //! laid out through [`LayoutContext::layout`] and only placed here.
 
 use super::collapse::{Above, Cursor, Placed, Strut};
+use super::containing;
 use super::floats::{self, release};
 use super::marker;
 use super::positioned;
@@ -124,7 +125,7 @@ pub(super) fn content(
             | BoxKind::TableColumn
             | BoxKind::TableColumnGroup => continue,
             _ if positioned::is_out_of_flow(style) => {
-                positioned::place(cx, child, container, cursor, kids);
+                positioned::anchor(cx, child, child_box.style, container, cursor, kids);
                 continue;
             }
             _ if style.float != Float::None => {
@@ -284,6 +285,11 @@ pub(super) fn in_flow(
         let top = cursor.position();
         release(floats, top, container.corner(top), kids);
     }
+    let size = Size {
+        width: frame.width,
+        height,
+    };
+    containing::resolve(cx, id, &frame, size, kids, start);
     let fragment = cx.fragments.push(
         FragmentKind::Box {
             layout_box: id,
@@ -291,10 +297,7 @@ pub(super) fn in_flow(
         },
         node,
         style_id,
-        Size {
-            width: frame.width,
-            height,
-        },
+        size,
         kids.get(start..).unwrap_or(&[]),
     );
     kids.truncate(start);

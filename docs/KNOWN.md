@@ -43,17 +43,23 @@ the host's side. Scores are fixed mode, 800 px (`lw.py list`).
   border. No fixture.
 - `caption-side: bottom` is ignored: the caption is placed above the rows.
   `table-caption-side-bottom` (0.36), `table-thead-tfoot-order` (0.76).
-- Out-of-flow boxes (`layout/block/positioned.rs`) only see their parent
-  container, so a positioned ancestor further up is taken to be the
-  container (right for a wrapper `div` as wide as it), the offset inside a
-  formatting context that is not the root's is measured from that context's
-  origin, `bottom` and a percentage height against an `auto`-high containing
-  block use what is laid out so far (exact when the box is its last child),
-  and a box with `top` and `bottom` and an `auto` height keeps its content
-  height. `block-absolute-ancestor` (layout 0.667) shows the first and the
-  last. Fixing them needs the containing block's geometry, which a cached
-  layout per `Space` cannot depend on: the boxes would have to be placed by
-  their containing block once it is laid out, not by their parent.
+- A positioned table cell places its absolute boxes before the table is
+  done with it: against the height its content gives it, not its row's, and
+  they then move with the content by its `vertical-align`
+  (`block-absolute-positioned-cell`, layout 0.80). The table's re-push of
+  the cell (`layout/table/place.rs`) would have to lay a positioned cell
+  out at its row's height and leave the links of its out-of-flow boxes
+  where block layout put them.
+- Only a positioned block container (a block, a cell, a caption) is a
+  containing block: a positioned table or inline is passed through, and
+  the absolute boxes in it are placed by the next positioned block up, or
+  the viewport. No fixture.
+- An absolute or fixed box is linked under its containing block
+  (`layout/block/containing.rs`), so paint gives it the opacity and the
+  link of that block, not those of the boxes between them in the document
+  (an `opacity` or an `<a>` between a positioned `div` and the absolute box
+  in it are lost). Paint would have to take them from the DOM ancestors
+  (`paint/scene.rs`). No fixture (fixed mode cannot see either).
 - `position: relative` is applied when the fragment tree is read (paint and
   dump), not in layout: nothing reads the shifted box from the fragments
   (`page_size`, a host's own hit test). `block-relative-offsets` is exact.

@@ -2,25 +2,13 @@
 //! §10.3.7, §10.6.4): out of flow, so they take no room and their margins
 //! collapse with nothing.
 //!
-//! A box is placed by its `top`, `right`, `bottom` and `left` against its
-//! containing block's padding box: the nearest positioned ancestor's for
-//! `absolute`, else the initial containing block (the viewport); the
-//! viewport for `fixed` (a snapshot has no scroll). An axis whose two
-//! insets are `auto` keeps the box at its static position
-//! (`block-absolute-static-position`): where it would have started in flow,
-//! with the margins pending above it resolved.
-//!
-//! What this file cannot reach, because a box only sees its parent
-//! container here (`flow.rs` passes nothing else): a positioned ancestor
-//! that is not that container. Its padding box is taken to be the
-//! container's, which is right when the boxes between them are as wide and
-//! start together (a wrapper `div`), and the box's offset inside a
-//! formatting context that is not the root's is measured from that
-//! context's origin. Nor can the height of an `auto`-high containing block
-//! be known while it is being laid out: `bottom` and a percentage height
-//! use what is laid out so far. A box with both `top` and `bottom` and an
-//! `auto` height keeps its content height instead of stretching: layout has
-//! no way to ask a box for a height.
+//! Met in flow, such a box only leaves an anchor at its static position
+//! ([`anchor`]): where it would have started in flow, with the margins
+//! pending above it resolved (`block-absolute-static-position`). Its
+//! containing block places it once laid out, so at its final size
+//! ([`containing`](super::containing)): [`place`] lays the box out against
+//! that padding box by its `top`, `right`, `bottom` and `left`. An axis
+//! whose two insets are `auto` keeps the static position.
 
 use super::collapse::Cursor;
 use super::flow::Container;
@@ -28,10 +16,10 @@ use super::sizing;
 use crate::geom::{Point, Size};
 use crate::layout::context::{LayoutContext, Sizing, Space};
 use crate::layout::fragment::{Child, FragmentId, FragmentKind};
-use crate::layout::tree::{BoxId, BoxKind};
+use crate::layout::tree::BoxId;
 use crate::limits::clamp_px;
 use crate::style::computed::LengthAuto;
-use crate::style::{ComputedStyle, Direction, Position};
+use crate::style::{ComputedStyle, Position, StyleId};
 
 /// Whether a box with `style` is out of flow.
 pub(super) fn is_out_of_flow(style: &ComputedStyle) -> bool {
@@ -39,13 +27,13 @@ pub(super) fn is_out_of_flow(style: &ComputedStyle) -> bool {
 }
 
 /// A containing block's padding box, with its corner in the coordinates of
-/// the border box of the container the out-of-flow box is a child of.
-struct ContainingBlock {
-    corner: Point,
-    size: Size,
-    /// Its height does not depend on content still to be laid out, so
-    /// percentage heights inside can resolve against it.
-    definite_height: bool,
+/// the border box of the fragment that will link the boxes placed in it.
+pub(super) struct ContainingBlock {
+    pub corner: Point,
+    pub size: Size,
+    /// A right-to-left containing block: with both horizontal insets set and
+    /// no `auto` margin, `right` wins.
+    pub rtl: bool,
 }
 
 /// One axis of an out-of-flow box, from the containing block's padding-box
@@ -114,20 +102,16 @@ impl Axis {
     }
 }
 
-/// Lays out the out-of-flow child `id` and links it where its insets put
-/// it, leaving `cursor` as it was.
-pub(super) fn place(
+/// Leaves the anchor of the out-of-flow child `id` in `kids`, at its
+/// static position in `container`, leaving `cursor` as it was.
+pub(super) fn anchor(
     cx: &mut LayoutContext<'_>,
     id: BoxId,
+    style: StyleId,
     container: &Container,
     cursor: &Cursor,
     kids: &mut Vec<Child>,
 ) {
-    let styles = cx.styles;
-    let Some(style) = cx.boxes.get(id).map(|b| styles.get(b.style)) else {
-        return;
-    };
-    let block = containing_block(cx, style, container, cursor);
     let origin = container.frame.content_origin();
     // While the container's top is open its content box starts wherever
     // the margins collapsing into it put it, and so does the box.
@@ -136,11 +120,30 @@ pub(super) fn place(
     } else {
         clamp_px(cursor.content_bottom() + cursor.pending().resolve())
     };
+    kids.push(Child {
+        offset: Point {
+            x: origin.x,
+            y: clamp_px(origin.y + static_top),
+        },
+        fragment: cx.fragments.push_anchor(id, style),
+    });
+}
+
+/// Lays out the out-of-flow box `id` in `block`, its static position
+/// `anchor` (in the coordinates of `block.corner`), and returns its link.
+pub(super) fn place(
+    cx: &mut LayoutContext<'_>,
+    id: BoxId,
+    block: &ContainingBlock,
+    anchor: Point,
+) -> Option<Child> {
+    let styles = cx.styles;
+    let style = cx.boxes.get(id).map(|b| styles.get(b.style))?;
     let static_start = Point {
-        x: clamp_px(origin.x - block.corner.x),
-        y: clamp_px(origin.y + static_top - block.corner.y),
+        x: clamp_px(anchor.x - block.corner.x),
+        y: clamp_px(anchor.y - block.corner.y),
     };
-    let width = block.size.width;
+    let Size { width, height } = block.size;
     let inset = |length: LengthAuto, base: f32| match length {
         LengthAuto::Auto => None,
         LengthAuto::Length(length) => Some(length.resolve(base)),
@@ -150,8 +153,8 @@ pub(super) fn place(
         inset(style.inset.right, width),
     );
     let (top, bottom) = (
-        inset(style.inset.top, block.size.height),
-        inset(style.inset.bottom, block.size.height),
+        inset(style.inset.top, height),
+        inset(style.inset.bottom, height),
     );
     let available = match (left, right) {
         (Some(left), Some(right)) => width - left - right,
@@ -159,19 +162,26 @@ pub(super) fn place(
         (None, Some(right)) => width - right,
         (None, None) => width - static_start.x,
     };
-    let laid = cx.layout(
-        id,
-        Space {
-            containing_width: width,
-            available_width: clamp_px(available).max(0.0),
-            containing_height: block.definite_height.then_some(block.size.height),
-            sizing: if left.is_some() && right.is_some() {
-                Sizing::Stretch
-            } else {
-                Sizing::FitContent
-            },
+    let space = Space {
+        containing_width: width,
+        available_width: clamp_px(available).max(0.0),
+        containing_height: Some(height),
+        sizing: if left.is_some() && right.is_some() {
+            Sizing::Stretch
+        } else {
+            Sizing::FitContent
         },
-    );
+    };
+    let laid = match top.zip(bottom) {
+        // Stretched between its insets, `auto` margins taken as 0.
+        Some((top, bottom)) if style.height == LengthAuto::Auto => {
+            let margins = sizing::length_or_zero(style.margin.top, width)
+                + sizing::length_or_zero(style.margin.bottom, width);
+            let stretched = clamp_px(height - top - bottom - margins);
+            cx.layout_at_height(id, space, stretched)
+        }
+        _ => cx.layout(id, space),
+    };
     let is_auto = |length: LengthAuto| matches!(length, LengthAuto::Auto);
     let horizontal = Axis {
         start: left,
@@ -182,7 +192,7 @@ pub(super) fn place(
         margin_start_auto: is_auto(style.margin.left),
         margin_end_auto: is_auto(style.margin.right),
         static_start: static_start.x,
-        end_wins: container_direction(cx, container) == Direction::Rtl,
+        end_wins: block.rtl,
         keep_in_start: true,
     };
     let vertical = Axis {
@@ -198,20 +208,20 @@ pub(super) fn place(
         keep_in_start: false,
     };
     let x = horizontal.offset(width);
-    let y = vertical.offset(block.size.height);
+    let y = vertical.offset(height);
     let fragment = with_used_margins(
         cx,
         laid.fragment,
         horizontal.used_margins(width, x),
-        vertical.used_margins(block.size.height, y),
+        vertical.used_margins(height, y),
     );
-    kids.push(Child {
+    Some(Child {
         offset: Point {
             x: clamp_px(block.corner.x + x),
             y: clamp_px(block.corner.y + y),
         },
         fragment,
-    });
+    })
 }
 
 /// `fragment`, pushed again with the margins its `auto` margins resolved
@@ -247,106 +257,4 @@ fn with_used_margins(
     let kids = cx.fragments.kids(fragment).to_vec();
     let kind = FragmentKind::Box { layout_box, edges };
     cx.fragments.push(kind, node, style, size, &kids)
-}
-
-fn container_direction(cx: &LayoutContext<'_>, container: &Container) -> Direction {
-    cx.boxes.get(container.id).map_or(Direction::Ltr, |b| {
-        cx.styles.get(b.style).inherited.direction
-    })
-}
-
-/// The containing block of an out-of-flow box styled `style` among
-/// `container`'s children.
-fn containing_block(
-    cx: &LayoutContext<'_>,
-    style: &ComputedStyle,
-    container: &Container,
-    cursor: &Cursor,
-) -> ContainingBlock {
-    if style.position == Position::Absolute && has_positioned_ancestor(cx, container.id) {
-        padding_box(cx, container, cursor)
-    } else {
-        initial(cx, container, cursor)
-    }
-}
-
-/// Whether `id` or one of its ancestors is positioned.
-fn has_positioned_ancestor(cx: &LayoutContext<'_>, id: BoxId) -> bool {
-    let mut at = Some(id);
-    while let Some(current) = at {
-        let positioned = cx
-            .boxes
-            .get(current)
-            .is_some_and(|b| cx.styles.get(b.style).position != Position::Static);
-        if positioned {
-            return true;
-        }
-        at = cx.boxes.parent(current);
-    }
-    false
-}
-
-/// The padding box of `container`. Its height is known if its `height` is
-/// definite; else it is as high as its content so far.
-fn padding_box(cx: &LayoutContext<'_>, container: &Container, cursor: &Cursor) -> ContainingBlock {
-    let frame = &container.frame;
-    let paddings = clamp_px(frame.padding.top + frame.padding.bottom);
-    let has_height = cx
-        .boxes
-        .get(container.id)
-        .is_some_and(|b| cx.styles.get(b.style).height != LengthAuto::Auto);
-    let definite = container.containing_height.filter(|_| has_height);
-    let content = definite.unwrap_or_else(|| cursor.content_bottom());
-    ContainingBlock {
-        corner: Point {
-            x: frame.border.left,
-            y: frame.border.top,
-        },
-        size: Size {
-            width: clamp_px(frame.width - frame.border.left - frame.border.right).max(0.0),
-            height: clamp_px(content + paddings).max(0.0),
-        },
-        definite_height: definite.is_some(),
-    }
-}
-
-/// The viewport, which is the initial containing block and where `fixed`
-/// boxes sit, seen from `container`.
-fn initial(cx: &LayoutContext<'_>, container: &Container, cursor: &Cursor) -> ContainingBlock {
-    let corner = container.corner(cursor.content_top());
-    let context = formatting_context_origin(cx, container.id);
-    ContainingBlock {
-        corner: Point {
-            x: clamp_px(-(context.x + corner.x)),
-            y: clamp_px(-(context.y + corner.y)),
-        },
-        size: cx.viewport,
-        definite_height: true,
-    }
-}
-
-/// Where the content box of the formatting context `id` is in, on the page:
-/// known for the root's, whose box starts at its margin; a nested one is
-/// taken to be at the origin.
-fn formatting_context_origin(cx: &LayoutContext<'_>, id: BoxId) -> Point {
-    let mut root = id;
-    while let Some(parent) = cx.boxes.parent(root) {
-        let Some(layout_box) = cx.boxes.get(root) else {
-            break;
-        };
-        let style = cx.styles.get(layout_box.style);
-        if layout_box.kind != BoxKind::Block || super::establishes_formatting_context(style) {
-            return Point::default();
-        }
-        root = parent;
-    }
-    let Some(style) = cx.boxes.get(root).map(|b| cx.styles.get(b.style)) else {
-        return Point::default();
-    };
-    let base = cx.viewport.width;
-    let (border, padding) = (sizing::border(style), sizing::padding(style, base));
-    Point {
-        x: clamp_px(sizing::length_or_zero(style.margin.left, base) + border.left + padding.left),
-        y: clamp_px(sizing::length_or_zero(style.margin.top, base) + border.top + padding.top),
-    }
 }

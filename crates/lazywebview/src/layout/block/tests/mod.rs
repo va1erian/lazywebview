@@ -4,5 +4,6 @@
 
 mod chrome;
 mod collapse;
+mod positioned;
 mod sizing;
 mod stress;
