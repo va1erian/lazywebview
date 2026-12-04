@@ -6,7 +6,9 @@
 //!
 //! An inline box's piece is as high as its face's glyphs plus its vertical
 //! padding and borders, whatever the line height, as Chrome's
-//! `getBoundingClientRect` reports it; a `<br>` is a zero-width box of its
+//! `getBoundingClientRect` reports it; on a line that holds nothing (an
+//! empty `<a></a>` alone) it is as high as its padding and borders only, at
+//! the line's top (`inline-box-around-block`); a `<br>` is a zero-width box of its
 //! face's height where the line's content ends; a preserved newline an
 //! empty text fragment there.
 
@@ -47,6 +49,8 @@ pub struct Placement {
 
 /// An inline box open while emitting.
 struct Frame {
+    /// The line holds nothing, so the box has no glyph height.
+    hollow: bool,
     item: u32,
     /// Its border box's top-left, from the line's.
     origin: Point,
@@ -65,6 +69,7 @@ pub fn line(
     kids: &mut Vec<Child>,
 ) -> FragmentId {
     let base = kids.len();
+    let hollow = holds_nothing(placed, parts.edges);
     let mut frames: Vec<Frame> = Vec::new();
     let mut run: Option<Run> = None;
     let mut x = placement.start;
@@ -109,13 +114,17 @@ pub fn line(
             Kind::Open { edge } => {
                 let edges = box_edges(parts, piece.item);
                 let margin = if *edge { edges.margin.left } else { 0.0 };
+                let top = if hollow {
+                    0.0
+                } else {
+                    clamp_px(baseline - item.face.ascent - edges.padding.top - edges.border.top)
+                };
                 frames.push(Frame {
+                    hollow,
                     item: piece.item,
                     origin: Point {
                         x: clamp_px(x + margin),
-                        y: clamp_px(
-                            baseline - item.face.ascent - edges.padding.top - edges.border.top,
-                        ),
+                        y: top,
                     },
                     kids: kids.len(),
                     edge: *edge,
@@ -224,6 +233,24 @@ fn flush(
     kids.push(child(run.at, parent, fragment));
 }
 
+/// Whether the line holds nothing that makes a line box: no text, atomic
+/// inline, break, or inline box with horizontal edges (CSS 2.1 §9.4.2).
+/// The same test as the line's height uses (`inline/mod.rs`).
+fn holds_nothing(placed: &[Placed], edges: &[BoxEdges]) -> bool {
+    placed.iter().all(|piece| match &piece.kind {
+        Kind::Text(text) => text.is_empty(),
+        Kind::Open { .. } | Kind::Close { .. } => {
+            let edges = edges.get(piece.item as usize).copied().unwrap_or_default();
+            piece.width == 0.0
+                && edges.border.left == 0.0
+                && edges.border.right == 0.0
+                && edges.padding.left == 0.0
+                && edges.padding.right == 0.0
+        }
+        Kind::Atomic | Kind::Break | Kind::Newline => false,
+    })
+}
+
 /// Word separators, which `word-spacing` and justification widen.
 pub fn is_separator(c: char) -> bool {
     matches!(c, ' ' | '\u{a0}')
@@ -261,10 +288,15 @@ fn inline_box(
     if !end_edge {
         (edges.margin.right, edges.border.right, edges.padding.right) = (0.0, 0.0, 0.0);
     }
+    let glyphs = if frame.hollow {
+        0.0
+    } else {
+        item.face.height()
+    };
     let size = Size {
         width: clamp_px(right - frame.origin.x).max(0.0),
         height: clamp_px(
-            item.face.height()
+            glyphs
                 + edges.padding.top
                 + edges.padding.bottom
                 + edges.border.top

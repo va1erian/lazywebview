@@ -35,7 +35,7 @@ use super::context::{IntrinsicWidths, Laid, LayoutContext, Space};
 use super::float::FloatContext;
 use super::fragment::{Child, FragmentKind};
 use super::inline;
-use super::tree::{BoxId, BoxKind};
+use super::tree::{BoxId, BoxKind, LayoutBox};
 use crate::dom::{QuirksMode, known};
 use crate::geom::Size;
 use crate::limits::clamp_px;
@@ -190,8 +190,9 @@ fn is_cell_in_row(cx: &LayoutContext<'_>, id: BoxId) -> bool {
 /// What percentage heights of `id`'s children resolve against: its
 /// content height if its height is definite (or it fills the viewport,
 /// `fill`), else in quirks mode its own containing height, else nothing.
-/// An anonymous block passes its own through: Chrome skips anonymous
-/// wrappers when it looks for the block a percentage is of.
+/// An anonymous block, or the wrapper standing for an inline around
+/// blocks, passes its own through: Chrome skips anonymous wrappers when it
+/// looks for the block a percentage is of.
 fn children_containing_height(
     cx: &LayoutContext<'_>,
     id: BoxId,
@@ -200,7 +201,8 @@ fn children_containing_height(
     extras: f32,
     fill: Option<f32>,
 ) -> Option<f32> {
-    if cx.boxes.get(id).is_some_and(|b| b.node.is_none()) {
+    let element_style = |b: &LayoutBox| b.node.and_then(|node| cx.styles.of(node)) == Some(b.style);
+    if cx.boxes.get(id).is_some_and(|b| !element_style(b)) {
         return containing_height;
     }
     let own = sizing::definite_height(style, containing_height, extras).or(fill);
