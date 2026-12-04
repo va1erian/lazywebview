@@ -36,7 +36,7 @@ use super::{BoxId, BoxKind, BoxTree, LayoutBox};
 use crate::dom::{Document, Edge, NodeData, NodeId, known};
 use crate::limits::{MAX_BOX_DEPTH, MAX_NODES};
 use crate::style::computed::{LengthAuto, LengthPercentage};
-use crate::style::{ComputedStyle, Display, Float, StyleId, Styles};
+use crate::style::{ComputedStyle, Direction, Display, Float, StyleId, Styles};
 
 /// The box tree of `document`. Takes the styles mutably because anonymous
 /// boxes get styles of their own.
@@ -132,7 +132,7 @@ impl Builder<'_> {
         let into = match container {
             Some(container) => self.cut_inlines(container, parent, styles),
             None => {
-                self.continue_cut_inlines(parent);
+                self.continue_cut_inlines(parent, styles);
                 let parent_box = self.open.get(parent).and_then(|o| o.id);
                 if block_level && self.is_inline(parent) {
                     parent_box.map(|inline| self.inline_block_in(inline, styles))
@@ -251,7 +251,7 @@ impl Builder<'_> {
     /// An inline still cut when it closes ends with the block that cut it,
     /// unless it has edges: then its end edge is on a line after the block,
     /// in a continuation (`inline-box-around-block-edges`).
-    fn close_cut_inline(&mut self, styles: &Styles) {
+    fn close_cut_inline(&mut self, styles: &mut Styles) {
         let Some(index) = self.open.len().checked_sub(1) else {
             return;
         };
@@ -261,7 +261,7 @@ impl Builder<'_> {
             .filter(|o| o.cut.is_some())
             .and_then(|o| o.id);
         if cut.is_some_and(|id| self.has_inline_edges(id, styles)) {
-            self.continue_cut_inlines(index);
+            self.continue_cut_inlines(index, styles);
         }
     }
 
@@ -285,8 +285,9 @@ impl Builder<'_> {
 
     /// If the box at `open[parent]` was cut, replaces it and the cut boxes
     /// around it by continuations, so that what comes next follows the
-    /// block that cut them.
-    fn continue_cut_inlines(&mut self, parent: usize) {
+    /// block that cut them. A continuation has no start edge: its element
+    /// started before the block (`inline-box-around-block-edges`).
+    fn continue_cut_inlines(&mut self, parent: usize, styles: &mut Styles) {
         if self.open.get(parent).is_none_or(|o| o.cut.is_none()) {
             return;
         }
@@ -302,6 +303,7 @@ impl Builder<'_> {
             let Some((node, style)) = self.tree.get(cut).map(|b| (b.node, b.style)) else {
                 continue;
             };
+            let style = without_start_edge(styles, style);
             let continuation = self.tree.push(LayoutBox::new(BoxKind::Inline, node, style));
             let outer = index
                 .checked_sub(1)
@@ -319,6 +321,31 @@ impl Builder<'_> {
             self.continuations += 1;
         }
     }
+}
+
+/// `style` without its inline-start margin, border and padding, as a new
+/// style; `style` itself when it has none.
+fn without_start_edge(styles: &mut Styles, style: StyleId) -> StyleId {
+    let mut edged = *styles.get(style);
+    let (margin, border, padding) = match edged.inherited.direction {
+        Direction::Ltr => (
+            &mut edged.margin.left,
+            &mut edged.border_width.left,
+            &mut edged.padding.left,
+        ),
+        Direction::Rtl => (
+            &mut edged.margin.right,
+            &mut edged.border_width.right,
+            &mut edged.padding.right,
+        ),
+    };
+    let zero = LengthPercentage::ZERO;
+    let no_margin = matches!(*margin, LengthAuto::Auto) || *margin == LengthAuto::Length(zero);
+    if no_margin && *border == 0.0 && *padding == zero {
+        return style;
+    }
+    (*margin, *border, *padding) = (LengthAuto::Length(zero), 0.0, zero);
+    styles.push(edged)
 }
 
 /// Whether a box sits among blocks rather than on a line. Floats are
