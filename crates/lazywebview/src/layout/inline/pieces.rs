@@ -224,6 +224,7 @@ impl Cutter<'_, '_> {
         let spaces = Spaces::of(self.style.inherited.white_space);
         let break_all = self.style.inherited.word_break == WordBreak::BreakAll;
         let break_spaces = self.style.inherited.white_space == WhiteSpace::BreakSpaces;
+        let keep_all = self.style.inherited.word_break == WordBreak::KeepAll;
         let text = self.items.text(&self.item.text);
         let base = self.item.text.start;
         let mut start = base;
@@ -233,7 +234,7 @@ impl Cutter<'_, '_> {
             let Some(before) = previous.replace(c) else {
                 continue;
             };
-            let soft = opportunity_at(at)
+            let soft = (opportunity_at(at) && !(keep_all && self.keeps_together_at(at)))
                 || (break_all && breaks::breaks_between_letters(before, c))
                 || (break_spaces && before == ' ');
             let tab = !spaces.collapse && (c == '\t' || before == '\t');
@@ -243,8 +244,28 @@ impl Cutter<'_, '_> {
             }
         }
         let end = self.item.text.end;
-        let soft = opportunity_at(end);
+        let soft = opportunity_at(end) && !(keep_all && self.keeps_together_at(end));
         self.piece(start..end, soft && spaces.wrap);
+    }
+
+    /// Whether `word-break: keep-all` forbids the break at `at`. It reads
+    /// the whole container's text, as the characters around a break at an
+    /// item's edge are in other items (`漢<span>&#x301;字</span>`).
+    fn keeps_together_at(&self, at: u32) -> bool {
+        let text = &self.items.text;
+        let mut back = text.get(..at as usize).unwrap_or("").chars().rev();
+        let after = text.get(at as usize..).and_then(|rest| rest.chars().next());
+        // Blink judges a mark by the one character before it.
+        let before = back.next().and_then(|c| {
+            if breaks::is_mark(c) {
+                back.next()
+            } else {
+                Some(c)
+            }
+        });
+        before
+            .zip(after)
+            .is_some_and(|(before, after)| breaks::keeps_together(before, after))
     }
 
     fn piece(&mut self, text: Range<u32>, break_after: bool) {
