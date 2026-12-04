@@ -137,6 +137,9 @@ pub fn line(
                 } else {
                     0.0
                 };
+                if !*edge && holds_nothing(parts, &frame, kids.len()) {
+                    continue;
+                }
                 let end = (x - right, *edge);
                 let fragment = inline_box(cx, parts, item, &frame, end, vertical.empty, kids);
                 let outer = frames.last().map_or(Point::default(), |f| f.origin);
@@ -249,6 +252,16 @@ fn child(at: Point, parent: Point, fragment: FragmentId) -> Child {
 
 fn box_edges(parts: &Parts<'_>, item: u32) -> BoxEdges {
     parts.edges.get(item as usize).copied().unwrap_or_default()
+}
+
+/// Whether a box that goes on to the next line has nothing on this one:
+/// no children (its text here was white space that collapsed at the line
+/// end) and no start edge. Chrome gives it no fragment on such a line, so
+/// its box starts on the next (`inline-leading-space-wraps`).
+fn holds_nothing(parts: &Parts<'_>, frame: &Frame, kids: usize) -> bool {
+    let edges = box_edges(parts, frame.item);
+    let start = edges.margin.left + edges.border.left + edges.padding.left;
+    kids == frame.kids && (!frame.edge || start == 0.0)
 }
 
 /// The piece of an inline box on this line, from `frame` to `right` (its
